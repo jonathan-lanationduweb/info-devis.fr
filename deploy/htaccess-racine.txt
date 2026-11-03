@@ -51,6 +51,20 @@
   RedirectMatch 404 (?i)\.md$
   RedirectMatch 404 (?i)^/deploy(/|$)
 </IfModule>
+# --- LOT2 (03/11/2026) : barrière amont devant l'administration -------------
+# Seconde porte, indépendante de WordPress : identifiant/mot de passe d'équipe
+# demandés par le serveur AVANT la page de connexion. Protège /infodevis-admin/
+# et les écrans /wp-admin/ (jamais admin-ajax.php / admin-post.php, utilisés par
+# le site public, ni wp-login.php, utilisé par les clients et artisans via /connexion/).
+# Fichier de mots de passe hors racine web (prod : adapter le chemin).
+<IfModule mod_auth_basic.c>
+<If "%{REQUEST_URI} =~ m#^/infodevis-admin(/|$)# || (%{REQUEST_URI} =~ m#^/wp-admin/# && %{REQUEST_URI} !~ m#^/wp-admin/(admin-ajax|admin-post)\.php$#)">
+  AuthType Basic
+  AuthName "InfoDevis - Administration"
+  AuthUserFile "C:/wamp64/prive-infodevis/.htpasswd"
+  Require valid-user
+</If>
+</IfModule>
 # END InfoDevis Sécurité renforcée
 
 # BEGIN InfoDevis PWA

@@ -34,15 +34,23 @@ de domaine, faire un **search-replace** propre (données sérialisées) :
 `wp search-replace 'http://info-devis.local' 'https://info-devis.fr' --all-tables`
 
 ## 5. Extensions tierces (depuis l'admin WordPress)
-Installer et activer : **Yoast SEO**, **WP Mail SMTP**, (Akismet optionnel).
+Installer et activer : **Yoast SEO**, **WP Mail SMTP**, **Two Factor** (double authentification,
+obligatoire pour l'équipe — l'administration InfoDevis reste bloquée pour un compte sans 2FA).
+Installer la traduction française de Two Factor (automatique depuis l'admin WordPress).
 
 ## 6. Contenus & médias
 Copier `wp-content/uploads/` depuis le site source (images des fiches, réalisations, blog).
 
 ## 7. Finitions
-- Recompiler **Tailwind** en CSS statique local (remplacer le CDN — voir `docs/audit-securite-complet.md`).
-- Rapatrier les images Unsplash en local.
-- Durcir `.htaccess` (protection wp-config, `-Indexes`, no-PHP dans `uploads/`, en-têtes).
+- Tailwind est déjà compilé (`assets/css/tailwind.build.css`) et les images sont locales : rien à faire.
+- **`.htaccess`** : déployer les trois fichiers de référence (`deploy/htaccess-racine.txt` → `/.htaccess`,
+  `deploy/htaccess-uploads.txt` → `wp-content/uploads/.htaccess`, `deploy/htaccess-theme.txt` est versionné
+  dans le thème). Dans la racine : adapter `AuthUserFile` vers un fichier `.htpasswd` **hors web-root**
+  généré avec `htpasswd -B` (barrière amont de l'administration, voir
+  `docs/securite/lot2-securisation-acces.md`).
+- **Administration sur `admin.info-devis.fr`** (optionnel) : uniquement si le sous-domaine peut pointer sur le
+  même répertoire (vhost/alias) + certificat TLS ; alors `ADMIN_HOST=admin.info-devis.fr` dans `.env`.
+  Sinon, laisser vide : l'admin reste sous `/infodevis-admin/` derrière la barrière amont.
 - Configurer le **webhook Stripe** de production : `https://info-devis.fr/wp-json/idc/v1/stripe-webhook`.
 - Régler les permaliens (Réglages → Permaliens → Enregistrer).
 

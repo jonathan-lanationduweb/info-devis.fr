@@ -11,20 +11,46 @@ if (!defined('ABSPATH')) {
 
 const IDA_NS = 'idc/v1';
 
-/** permission_callback commun. */
+/** permission_callback commun (activité métier : administrateurs + gestionnaires). */
 function ida_rest_permission(): bool
 {
     return ida_can_manage();
 }
 
-/** Raccourci d'enregistrement de route. */
-function ida_route(string $route, $methods, callable $cb): void
+/**
+ * Capacités spécialisées (LOT2) — vérifiées côté serveur sur chaque route :
+ *  - idc_manage               : activité métier (défaut)
+ *  - idc_manage_settings      : réglages, intégrations, réglages emails/automatisations
+ *  - idc_manage_backups       : sauvegardes SQL (création, téléchargement, suppression)
+ *  - idc_view_sensitive_logs  : journaux techniques, corps d'emails, journal de sécurité
+ *  - idc_run_automations      : exécution manuelle des tâches, synchronisation Stripe
+ * Un administrateur possède toutes ces capacités ; un gestionnaire seulement idc_manage.
+ */
+function ida_rest_permission_for(string $cap): callable
+{
+    return static function () use ($cap): bool {
+        return ida_can_manage() && current_user_can($cap);
+    };
+}
+
+/** Raccourci d'enregistrement de route (capacité par défaut : idc_manage). */
+function ida_route(string $route, $methods, callable $cb, string $cap = 'idc_manage'): void
 {
     register_rest_route(IDA_NS, '/admin' . $route, [
         'methods'             => $methods,
         'callback'            => $cb,
-        'permission_callback' => 'ida_rest_permission',
+        'permission_callback' => $cap === 'idc_manage' ? 'ida_rest_permission' : ida_rest_permission_for($cap),
     ]);
+}
+
+/** Capacités du compte courant (exposées au client pour adapter l'interface ; la sécurité reste côté serveur). */
+function ida_user_caps(): array
+{
+    $caps = [];
+    foreach (['idc_manage', 'idc_manage_settings', 'idc_manage_backups', 'idc_view_sensitive_logs', 'idc_run_automations'] as $c) {
+        $caps[$c] = current_user_can($c);
+    }
+    return $caps;
 }
 
 add_action('rest_api_init', static function (): void {
@@ -60,20 +86,24 @@ add_action('rest_api_init', static function (): void {
     ida_route('/home', 'POST', 'ida_rest_home_save');
     ida_route('/home/carousel', 'GET', 'ida_rest_home_carousel_get');
     ida_route('/home/carousel', 'POST', 'ida_rest_home_carousel_save');
-    ida_route('/settings', 'GET', 'ida_rest_settings_get');
-    ida_route('/settings', 'POST', 'ida_rest_settings_save');
+    ida_route('/settings', 'GET', 'ida_rest_settings_get', 'idc_manage_settings');
+    ida_route('/settings', 'POST', 'ida_rest_settings_save', 'idc_manage_settings');
     ida_route('/emails', 'GET', 'ida_rest_emails_get');
     ida_route('/emails', 'POST', 'ida_rest_emails_save');
     ida_route('/seo', 'GET', 'ida_rest_seo');
     ida_route('/payments', 'GET', 'ida_rest_payments');
-    ida_route('/payments/sync', 'POST', 'ida_rest_payments_sync');
+    ida_route('/payments/sync', 'POST', 'ida_rest_payments_sync', 'idc_run_automations');
     ida_route('/automations', 'GET', 'ida_rest_automations');
-    ida_route('/automations/settings', 'POST', 'ida_rest_automations_settings');
-    ida_route('/automations/run', 'POST', 'ida_rest_automations_run');
-    ida_route('/backups', 'GET', 'ida_rest_backups');
-    ida_route('/backups', 'POST', 'ida_rest_backup_create');
-    ida_route('/backups/download', 'GET', 'ida_rest_backup_download');
-    ida_route('/backups', 'DELETE', 'ida_rest_backup_delete');
+    ida_route('/automations/settings', 'POST', 'ida_rest_automations_settings', 'idc_manage_settings');
+    ida_route('/automations/run', 'POST', 'ida_rest_automations_run', 'idc_run_automations');
+    ida_route('/backups', 'GET', 'ida_rest_backups', 'idc_manage_backups');
+    ida_route('/backups', 'POST', 'ida_rest_backup_create', 'idc_manage_backups');
+    ida_route('/backups/download', 'GET', 'ida_rest_backup_download', 'idc_manage_backups');
+    ida_route('/backups', 'DELETE', 'ida_rest_backup_delete', 'idc_manage_backups');
+
+    /* Sécurité (LOT2) : sessions, journal des événements sensibles */
+    ida_route('/sessions/revoke-others', 'POST', 'ida_rest_sessions_revoke_others');
+    ida_route('/security/log', 'GET', 'ida_rest_security_log', 'idc_view_sensitive_logs');
 });
 
 /* ---------------------------------------------------------------------- */

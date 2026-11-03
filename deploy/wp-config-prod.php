@@ -88,6 +88,12 @@ define('WP_ENVIRONMENT_TYPE', 'production');
 define('DISABLE_WP_CRON',    true);
 // Sauvegardes stockées HORS du web-root (à créer/ajuster selon l'hébergeur).
 define('IDC_BACKUPS_DIR',    dirname(__DIR__) . '/../backups-infodevis');
+// LOT2 : hôte dédié de l'administration (admin.info-devis.fr) — laisser ADMIN_HOST vide
+// dans .env tant que le sous-domaine ne pointe pas sur CE répertoire (voir
+// docs/securite/lot2-securisation-acces.md §8). Ne jamais définir COOKIE_DOMAIN.
+if (idv_env('ADMIN_HOST') !== '') {
+    define('IDA_ADMIN_HOST', idv_env('ADMIN_HOST'));
+}
 
 // ── Emails (WP Mail SMTP — clés dans .env) ───────────────────────────────
 if (idv_env('SMTP_USER') !== '') {

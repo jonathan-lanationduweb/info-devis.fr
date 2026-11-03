@@ -201,14 +201,33 @@ final class InfoDevisCore
                 'edit_published_posts'   => true,
                 'publish_posts'          => true,
                 'delete_posts'           => true,
-                'delete_others_posts'    => true,
-                'delete_published_posts' => true,
                 'edit_pages'             => true,
                 'edit_published_pages'   => true,
                 'manage_categories'      => true,
                 'moderate_comments'      => true,
                 'idc_manage'             => true,
             ]);
+        }
+        // LOT2 (03/11/2026) — cloisonnement des droits (version 2 des rôles).
+        //  - gestionnaire : gère l'activité métier (idc_manage) mais ne supprime pas
+        //    les contenus des autres et n'accède ni aux réglages sensibles, ni aux
+        //    sauvegardes SQL, ni aux journaux techniques, ni aux opérations système ;
+        //  - administrateur : capacités dédiées, vérifiées route par route par l'API.
+        if ((int) get_option('idc_roles_version', 1) < 2) {
+            if ($g = get_role('gestionnaire')) {
+                foreach (['delete_others_posts', 'delete_published_posts'] as $cap) {
+                    $g->remove_cap($cap);
+                }
+                foreach (['idc_manage_settings', 'idc_manage_backups', 'idc_view_sensitive_logs', 'idc_run_automations'] as $cap) {
+                    $g->remove_cap($cap);
+                }
+            }
+            if ($a = get_role('administrator')) {
+                foreach (['idc_manage', 'idc_manage_settings', 'idc_manage_backups', 'idc_view_sensitive_logs', 'idc_run_automations'] as $cap) {
+                    $a->add_cap($cap);
+                }
+            }
+            update_option('idc_roles_version', 2);
         }
         // Capacité de gestion Info Devis pour l'administrateur.
         $admin = get_role('administrator');
@@ -538,6 +557,7 @@ require_once __DIR__ . '/includes/emails.php';
 require_once __DIR__ . '/includes/profil.php';
 require_once __DIR__ . '/includes/artisan-front.php';
 require_once __DIR__ . '/includes/security.php';
+require_once __DIR__ . '/includes/login-protection.php';
 require_once __DIR__ . '/includes/access-control.php';
 require_once __DIR__ . '/includes/tracking.php';
 require_once __DIR__ . '/includes/rdv.php';

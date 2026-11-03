@@ -23,10 +23,12 @@ function ida_can_manage(): bool
     return current_user_can('idc_manage');
 }
 
-/** URL de l'application. */
+/** URL de l'application (filtrable : l'hôte admin dédié la réécrit, cf. includes/admin-host.php). */
 function ida_app_url(string $hash = ''): string
 {
-    return home_url('/' . IDA_APP_SLUG . '/' . ($hash !== '' ? '#' . $hash : ''));
+    $url = home_url('/' . IDA_APP_SLUG . '/');
+    $url = (string) apply_filters('ida_app_url', $url);
+    return $url . ($hash !== '' ? '#' . $hash : '');
 }
 
 /* FAQ : CPT léger géré uniquement par InfoDevis Admin. */
@@ -44,6 +46,10 @@ add_action('init', static function (): void {
 });
 
 require_once IDA_PATH . 'includes/home-options.php';
+require_once IDA_PATH . 'includes/admin-host.php';   // LOT2 : hôte admin dédié (admin.info-devis.fr)
+require_once IDA_PATH . 'includes/admin-login.php';  // LOT2 : page de connexion de l'équipe
+require_once IDA_PATH . 'includes/mfa.php';          // LOT2 : double authentification obligatoire
+require_once IDA_PATH . 'includes/rest-security.php'; // LOT2 : sessions + journal de sécurité
 require_once IDA_PATH . 'includes/app-shell.php';
 require_once IDA_PATH . 'includes/rest-api.php';
 require_once IDA_PATH . 'includes/rest-lists.php';

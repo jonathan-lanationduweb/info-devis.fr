@@ -20,7 +20,7 @@ import { viewAutomations } from './views/automations.js';
 import { viewContenus, viewApparence } from './views/hubs.js';
 
 const CFG = window.IDA;
-export const store = { badges: {}, enums: {}, metiers: [] };
+export const store = { badges: {}, enums: {}, metiers: [], caps: (window.IDA && window.IDA.caps) || {} };
 
 /* ── Navigation ─────────────────────────────────────────────────────────── */
 
@@ -50,9 +50,17 @@ const NAV = [
     { label: 'Abonnements', icon: 'credit-card', href: '#/paiements' },
   ]},
   { section: 'Réglages', items: [
-    { label: 'Réglages', icon: 'settings', href: '#/parametres' },
+    // Réservé aux comptes disposant de idc_manage_settings (administrateurs) :
+    // l'entrée est masquée pour les gestionnaires ; l'API refuse de toute façon (403).
+    { label: 'Réglages', icon: 'settings', href: '#/parametres', cap: 'idc_manage_settings' },
   ]},
 ];
+
+/** Capacités du compte (exposées par le shell puis rafraîchies par /bootstrap). */
+export function can(cap) {
+  const caps = store.caps || (CFG.caps || {});
+  return !!caps[cap];
+}
 
 /* ── Routes ─────────────────────────────────────────────────────────────── */
 
@@ -189,6 +197,11 @@ function renderLayout() {
   const userBtn = app.querySelector('[data-user-menu]');
   const openUserMenu = () => openMenu(userBtn, [
     { label: CFG.user.name + ' — profil', icon: 'user', href: CFG.adminUrl + 'profile.php?classic=1' },
+    { label: CFG.mfa ? 'Double authentification : active' : 'Activer la double authentification', icon: 'shield-check', href: (CFG.profileUrl || CFG.adminUrl + 'profile.php') + '#two-factor-options' },
+    { label: 'Fermer mes autres sessions', icon: 'log-out', onClick: async () => {
+      try { const r = await api.post('/sessions/revoke-others', {}); toast(r.closed ? `${r.closed} autre(s) session(s) fermée(s)` : 'Aucune autre session ouverte'); }
+      catch (e) { toast(e.message, 'error'); }
+    } },
     ...(CFG.isAdmin ? [{ label: 'Admin WordPress classique', icon: 'settings', href: CFG.adminUrl + '?classic=1' }] : []),
     'hr',
     { label: 'Déconnexion', icon: 'log-out', href: CFG.logoutUrl, danger: true },
@@ -218,7 +231,8 @@ function renderNav() {
   const wpMenu = CFG.wpAdminMenu || [];
   const wpOpen = localStorage.getItem('ida-wp-open') === '1';
 
-  nav.innerHTML = NAV.map((group) => `
+  nav.innerHTML = NAV.map((group) => ({ ...group, items: group.items.filter((i) => !i.cap || can(i.cap)) }))
+  .filter((group) => group.items.length).map((group) => `
     ${group.section ? `<div class="ida-nav-section">${esc(group.section)}</div>` : '<div style="height:8px;"></div>'}
     ${group.items.map((item) => {
       const active = current === item.href ||
@@ -338,7 +352,12 @@ async function route() {
   const raw = location.hash.slice(1) || '/dashboard';
   const [path, queryString] = raw.split('?');
   const query = Object.fromEntries(new URLSearchParams(queryString || ''));
-  const match = matchRoute(path) || { view: viewDashboard, params: {} };
+  let match = matchRoute(path) || { view: viewDashboard, params: {} };
+  // Écrans réservés aux administrateurs : message clair plutôt qu'une erreur API
+  // (la protection réelle est côté serveur : capacité vérifiée sur chaque route).
+  if (path.startsWith('/parametres') && !path.startsWith('/parametres/emails') && !can('idc_manage_settings')) {
+    match = { params: {}, view: (el) => { el.innerHTML = `<div class="ida-card ida-card--pad"><h2>Réglages réservés aux administrateurs</h2><p style="color:var(--ida-text-soft);">Votre compte gère l'activité (demandes, artisans, clients, contenus…) mais pas les réglages, intégrations et sauvegardes. Contactez un administrateur si un réglage doit évoluer.</p></div>`; } };
+  }
 
   renderNav();
   const app = document.getElementById('app');
@@ -366,6 +385,7 @@ async function boot() {
   try {
     const data = await api.get('/bootstrap');
     store.badges = data.badges || {};
+    store.caps = data.caps || store.caps;
     store.enums = data.enums || {};
     store.metiers = data.metiers || [];
   } catch (e) {

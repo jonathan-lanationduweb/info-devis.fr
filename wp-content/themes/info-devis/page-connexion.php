@@ -27,7 +27,11 @@ get_header();
 
     <?php if (isset($_GET['erreur'])) : ?>
       <div class="mb-6 p-4 border-l-4 border-red-400 bg-red-50">
-        <p class="text-sm text-red-700 font-body">Identifiants incorrects. Vérifiez votre email et votre mot de passe.</p>
+        <p class="text-sm text-red-700 font-body">
+          <?php echo ($_GET['erreur'] === 'locked')
+              ? 'Trop de tentatives de connexion. Patientez quelques minutes avant de réessayer, ou utilisez « Mot de passe oublié ».'
+              : 'Identifiants incorrects. Vérifiez votre email et votre mot de passe.'; ?>
+        </p>
       </div>
     <?php endif; ?>
 

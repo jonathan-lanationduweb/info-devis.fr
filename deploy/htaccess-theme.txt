@@ -1,0 +1,12 @@
+# InfoDevis — LOT2 (03/11/2026)
+# Les fichiers PHP du thème ne s'exécutent que via WordPress (jamais en accès direct :
+# un appel direct provoquait une erreur fatale qui révélait le chemin du serveur).
+<FilesMatch "\.php$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>

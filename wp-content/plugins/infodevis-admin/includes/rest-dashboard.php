@@ -12,6 +12,7 @@ function ida_rest_bootstrap(): array
 {
     return [
         'badges' => ida_pending_badges(),
+        'caps'   => ida_user_caps(),
         'enums'  => ida_enums(),
         'metiers' => array_map(static fn($t) => [
             'id' => $t->term_id, 'name' => ida_text($t->name), 'slug' => $t->slug,

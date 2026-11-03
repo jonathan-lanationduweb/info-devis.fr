@@ -235,10 +235,13 @@ function ida_rest_emails_logs(WP_REST_Request $req)
     global $wpdb;
     $types = $wpdb->get_col('SELECT DISTINCT message_type FROM ' . ida_email_logs_table() . ' ORDER BY message_type');
 
-    $result['rows'] = array_map(static function (array $r): array {
+    // LOT2 : le corps des emails échoués (liens de réinitialisation, données perso)
+    // n'est renvoyé qu'aux comptes disposant de idc_view_sensitive_logs (administrateurs).
+    $can_body = current_user_can('idc_view_sensitive_logs');
+    $result['rows'] = array_map(static function (array $r) use ($can_body): array {
         unset($r['failed_headers']); // inutile côté client
         $r['has_body'] = !empty($r['failed_body']);
-        $r['failed_body'] = $r['failed_body'] ? substr((string) $r['failed_body'], 0, 1500) : '';
+        $r['failed_body'] = ($can_body && $r['failed_body']) ? substr((string) $r['failed_body'], 0, 1500) : '';
         return $r;
     }, $result['rows']);
     $result['types'] = $types ?: [];

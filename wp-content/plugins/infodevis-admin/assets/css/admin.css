@@ -703,3 +703,28 @@ table.ida-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .ida-status-line__dot--ok{background:#16a34a}.ida-status-line__dot--warn{background:#d97706}.ida-status-line__dot--err{background:#dc2626}
 .ida-status-line__label{font-weight:600;font-size:14px}
 .ida-status-line__meta{margin-left:auto;font-size:12px;color:var(--ida-text-soft,#6b7280)}
+
+/* ── Connexion de l'équipe / activation 2FA (LOT2) ─────────────────────── */
+.ida-login-body{margin:0;min-height:100vh;background:var(--ida-bg,#f6f7f9);font-family:'Manrope',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:var(--ida-text,#0f1f33);display:flex;align-items:center;justify-content:center;padding:24px 16px}
+.ida-login{width:100%;max-width:440px}
+.ida-login__card{background:#fff;border:1px solid var(--ida-border,#e5e8ec);border-radius:18px;box-shadow:0 10px 40px rgba(15,31,51,.08);padding:34px 32px}
+.ida-login__brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:15px;margin-bottom:22px;color:#0f1f33}
+.ida-login__brand .accent{color:#207752}
+.ida-login h1{font-size:22px;font-weight:800;letter-spacing:-.3px;margin:0 0 6px}
+.ida-login__sub{margin:0 0 20px;color:var(--ida-text-soft,#5c6675);font-size:14px;line-height:1.5}
+.ida-login__alert{border-radius:10px;padding:10px 12px;font-size:13.5px;margin-bottom:16px;border:1px solid transparent}
+.ida-login__alert--error{background:#fdecec;border-color:#f5c2c2;color:#8a1f1f}
+.ida-login__alert--warning{background:#fff6e5;border-color:#f3dba8;color:#7a4b00}
+.ida-login__alert--success{background:#e8f6ee;border-color:#bfe3cf;color:#145c3a}
+.ida-login__form .ida-field{display:block;margin-bottom:14px}
+.ida-login__form .ida-field__label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
+.ida-login__form .ida-input{width:100%;font-size:15px;padding:11px 12px;box-sizing:border-box}
+.ida-login__remember{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ida-text-soft,#5c6675);margin:4px 0 18px}
+.ida-login__submit{width:100%;justify-content:center;padding:12px 16px;font-size:15px;box-sizing:border-box;text-align:center;display:inline-flex}
+.ida-login__links{display:flex;justify-content:space-between;gap:12px;margin-top:18px;font-size:13.5px}
+.ida-login__links a{color:#207752;text-decoration:none;font-weight:600}
+.ida-login__links a:hover{text-decoration:underline}
+.ida-login__foot{margin:22px 0 0;font-size:12px;color:var(--ida-text-faint,#8b94a1);line-height:1.5;text-align:center}
+.ida-login__steps{padding-left:20px;margin:0 0 20px;font-size:14px;line-height:1.6;color:var(--ida-text,#0f1f33)}
+.ida-login__steps li{margin-bottom:8px}
+@media (max-width:480px){.ida-login__card{padding:26px 20px}.ida-login__links{flex-direction:column}}

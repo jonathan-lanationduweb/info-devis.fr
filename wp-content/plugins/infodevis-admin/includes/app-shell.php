@@ -18,15 +18,26 @@ add_action('init', static function (): void {
         return;
     }
 
+    // LOT2 : page de connexion dédiée à l'équipe (plus de passage par /connexion/).
     if (!is_user_logged_in()) {
-        auth_redirect(); // redirige vers wp-login puis revient ici
+        ida_render_login_page();
+        exit;
     }
     if (!ida_can_manage()) {
+        // Compte connecté sans droits (client, artisan…) : refus explicite, sans fuite.
+        if (function_exists('idc_security_log')) {
+            idc_security_log('admin_access_denied', wp_get_current_user()->user_login);
+        }
         wp_die(
-            'Accès réservé à l\'équipe InfoDevis. <a href="' . esc_url(home_url('/')) . '">Retour au site</a>',
+            'Accès réservé à l\'équipe InfoDevis. <a href="' . esc_url(home_url('/')) . '">Retour au site</a> · <a href="' . esc_url(wp_logout_url(home_url('/'))) . '">Changer de compte</a>',
             'InfoDevis Admin',
             403
         );
+    }
+    // LOT2 : double authentification obligatoire pour l'équipe.
+    if (function_exists('ida_mfa_setup_pending') && ida_mfa_setup_pending()) {
+        ida_render_mfa_setup_page();
+        exit;
     }
 
     nocache_headers();
@@ -91,6 +102,9 @@ function ida_render_app_shell(): void
         'adminUrl' => admin_url(),
         'logoutUrl' => wp_logout_url(home_url('/')),
         'isAdmin'  => current_user_can('administrator'),
+        'caps'     => ida_user_caps(),
+        'mfa'      => function_exists('ida_mfa_enabled_for') ? ida_mfa_enabled_for($user->ID) : null,
+        'profileUrl' => admin_url('profile.php'),
         'user'     => [
             'name'   => $user->display_name,
             'first'  => get_user_meta($user->ID, 'first_name', true) ?: $user->display_name,

@@ -129,11 +129,20 @@ add_action('admin_bar_menu', static function (WP_Admin_Bar $bar): void {
     ]);
 }, 15);
 
-/* Page de connexion aux couleurs InfoDevis (léger, sans refonte du formulaire). */
-add_action('login_enqueue_scripts', static function (): void {
+/* Écrans wp-login.php restants (2FA, mot de passe oublié, réinitialisation) aux couleurs
+ * InfoDevis. Injecté en fin de <head> (login_head, priorité 99) : auparavant sur
+ * login_enqueue_scripts, le style arrivait AVANT les CSS de WordPress et était écrasé. */
+add_action('login_head', static function (): void {
     ?>
     <style>
-        body.login { background: #f6f7f9; font-family: 'Manrope', -apple-system, sans-serif; }
+        body.login { background: #f6f7f9; font-family: 'Manrope', -apple-system, 'Segoe UI', sans-serif; }
+        .login #login { padding-top: 6vh; }
+        .login #login h1 { margin-bottom: 18px; }
+        .login .message, .login .notice, .login #login_error { border-radius: 10px; box-shadow: none; border: 1px solid #e5e8ec; border-left: 4px solid #207752; }
+        .login #login_error { border-left-color: #d63638; }
+        .login input[name=authcode] { font-size: 22px; letter-spacing: .25em; text-align: center; border-radius: 10px; }
+        .login .backup-methods-wrap { margin-top: 14px; }
+        .login .backup-methods-wrap a, .login #nav a, .login #backtoblog a { color: #207752; }
         body.login h1 a {
             background: none; width: auto; height: auto; font-size: 0; text-decoration: none;
         }
@@ -157,6 +166,6 @@ add_action('login_enqueue_scripts', static function (): void {
         .login .privacy-policy-page-link { display: none; }
     </style>
     <?php
-});
+}, 99);
 add_filter('login_headerurl', static fn() => home_url('/'));
 add_filter('login_headertext', static fn() => 'Info-Devis');

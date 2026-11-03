@@ -64,3 +64,4 @@ wp-content/themes/info-devis/node_modules/
 .vscode/
 **/.vscode/
 CLAUDE.md
+/wp-content/plugins/two-factor/

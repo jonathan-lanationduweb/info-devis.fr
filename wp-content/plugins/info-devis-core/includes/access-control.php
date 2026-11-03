@@ -82,7 +82,19 @@ add_action('admin_init', static function (): void {
 const IDC_LOGIN_ALLOWED_ACTIONS = [
     'logout', 'lostpassword', 'retrievepassword', 'resetpass', 'rp',
     'postpass', 'confirmaction', 'confirm_admin_email',
+    // Double authentification (extension Two Factor) — LOT2.
+    'validate_2fa', 'backup_2fa', 'revalidate_2fa',
 ];
+
+/** La tentative de connexion vient-elle de l'administration InfoDevis ? */
+function idc_ac_is_admin_login_flow(): bool
+{
+    $rt = (string) ($_REQUEST['redirect_to'] ?? '');
+    if ($rt !== '' && defined('IDA_APP_SLUG') && str_contains($rt, IDA_APP_SLUG)) {
+        return true;
+    }
+    return function_exists('ida_is_admin_host') && ida_is_admin_host();
+}
 
 add_action('login_init', static function (): void {
     $action = isset($_REQUEST['action']) ? (string) $_REQUEST['action'] : '';
@@ -121,17 +133,26 @@ add_filter('login_url', static function ($login_url, $redirect, $force_reauth) {
     return $url;
 }, 10, 3);
 
-// Échec de connexion → /connexion/?erreur=1 (la page affiche le message d'erreur).
-add_action('wp_login_failed', static function (): void {
-    $url = home_url('/connexion/?erreur=1');
+// Échec de connexion → /connexion/?erreur=1 (membres) ou page de connexion de
+// l'administration (équipe). Le code « locked » vient de la limitation des tentatives.
+add_action('wp_login_failed', static function (string $username, $error = null): void {
+    $code = ($error instanceof WP_Error && $error->get_error_code() === 'idc_login_locked') ? 'locked' : '1';
+    if (idc_ac_is_admin_login_flow() && function_exists('ida_app_url')) {
+        wp_safe_redirect(add_query_arg('erreur', $code, ida_app_url()));
+        exit;
+    }
+    $url = home_url('/connexion/?erreur=' . $code);
     if (!empty($_REQUEST['redirect_to'])) {
         $url = add_query_arg('redirect_to', rawurlencode((string) wp_unslash($_REQUEST['redirect_to'])), $url);
     }
     wp_safe_redirect($url);
     exit;
-});
+}, 10, 2);
 
-// Après déconnexion → accueil.
+// Après déconnexion → accueil (membres) ou page de connexion de l'administration (équipe).
 add_filter('logout_redirect', static function ($redirect_to, $requested, $user) {
+    if ($user instanceof WP_User && user_can($user, 'idc_manage') && function_exists('ida_app_url')) {
+        return add_query_arg('info', 'deconnecte', ida_app_url());
+    }
     return home_url('/');
 }, 10, 3);

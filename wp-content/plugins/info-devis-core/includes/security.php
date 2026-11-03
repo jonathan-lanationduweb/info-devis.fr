@@ -18,6 +18,41 @@ add_filter('auth_cookie_expiration', static function (int $length, int $user_id,
     return IDC_SESSION_TTL;
 }, 10, 3);
 
+/* ── Cookies d'authentification : HttpOnly + Secure (HTTPS) + SameSite=Lax ──
+ * LOT2 (03/11/2026). WordPress pose HttpOnly et Secure (si HTTPS) mais pas
+ * SameSite : on reprend la pose des cookies pour l'ajouter (protection CSRF
+ * complémentaire aux nonces). La déconnexion (effacement) reste gérée par WP.
+ */
+function idc_set_cookie_samesite(string $name, string $value, int $expire, string $path, bool $secure): void
+{
+    setcookie($name, $value, [
+        'expires'  => $expire,
+        'path'     => $path,
+        'domain'   => COOKIE_DOMAIN ?: '',
+        'secure'   => $secure,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+}
+add_action('set_auth_cookie', static function (string $auth_cookie, int $expire, int $expiration, int $user_id, string $scheme): void {
+    $secure = ($scheme === 'secure_auth');
+    $name   = $secure ? SECURE_AUTH_COOKIE : AUTH_COOKIE;
+    idc_set_cookie_samesite($name, $auth_cookie, $expire, PLUGINS_COOKIE_PATH, $secure);
+    idc_set_cookie_samesite($name, $auth_cookie, $expire, ADMIN_COOKIE_PATH, $secure);
+}, 10, 5);
+add_action('set_logged_in_cookie', static function (string $logged_in_cookie, int $expire, int $expiration, int $user_id, string $scheme, string $token): void {
+    $secure = is_ssl();
+    idc_set_cookie_samesite(LOGGED_IN_COOKIE, $logged_in_cookie, $expire, COOKIEPATH, $secure);
+    if (COOKIEPATH !== SITECOOKIEPATH) {
+        idc_set_cookie_samesite(LOGGED_IN_COOKIE, $logged_in_cookie, $expire, SITECOOKIEPATH, $secure);
+    }
+}, 10, 6);
+// WordPress ne repose pas ses propres cookies (sinon ils écraseraient les nôtres sans SameSite),
+// sauf lors de la déconnexion (wp_clear_auth_cookie : scheme vide) où l'effacement natif est conservé.
+add_filter('send_auth_cookies', static function (bool $send, int $expire, int $expiration, int $user_id, string $scheme): bool {
+    return $scheme === '' ? $send : false;
+}, 10, 5);
+
 /* ── En-têtes de sécurité HTTP (front + admin) ─────────────────────────── */
 function idc_send_security_headers(): void
 {

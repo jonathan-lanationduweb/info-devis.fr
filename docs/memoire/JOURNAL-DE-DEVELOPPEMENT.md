@@ -84,3 +84,27 @@ Aucune suppression (ancienne appli, base `infodevis`, comptes `artisan`/`vermont
 
 ### Préparation LOT2
 `docs/audit/lot2-proposition-architecture.md` : comparaison des 3 options (alias admin même WP / SPA séparée / même site + barrière amont) sur 12 critères, recommandation (C puis A après vérification hébergeur), cloisonnement du rôle `gestionnaire` par capacités, questions à trancher.
+
+---
+
+## LOT2 — Sécurisation des accès et de l'administration — 03/11/2026 (réalisé)
+
+**Changement de méthode demandé par le propriétaire :** plus d'audits seuls ; chaque lot = analyse ciblée → développement → vérification réelle → tests sécurité/non-régression → vérification navigateur → documentation → captures.
+
+### Développé et vérifié (détail : `docs/securite/lot2-securisation-acces.md`)
+- Barrière HTTP amont (Apache, bcrypt hors racine web) devant `/infodevis-admin/` et `/wp-admin/`.
+- Page de connexion de l'équipe aux couleurs InfoDevis (états d'erreur, responsive), sur le système de comptes WordPress.
+- 2FA obligatoire pour administrateurs et gestionnaires (extension officielle Two Factor 0.17.0 + traduction FR + habillage), bloquante pour l'interface **et** l'API.
+- Limitation des tentatives (connexion, inscription, mot de passe oublié), journal des événements sensibles, cookies `HttpOnly + SameSite=Lax`, fermeture des autres sessions.
+- Rôles cloisonnés : `gestionnaire` = activité métier ; réglages, sauvegardes SQL, journaux sensibles, opérations système = administrateur, vérifié route par route (API) et reflété dans l'interface.
+- Architecture `admin.info-devis.fr` prête (module d'hôte admin, inactif sans vhost ; prérequis hébergement documentés).
+- Accès direct aux PHP du thème bloqué ; `wp-config` local aligné ; composants mis à jour (WordPress 7.1.4, Yoast 28.8, WP Mail SMTP 4.10.3) ; extensions/thèmes inactifs supprimés.
+
+### Tests
+Matrice REST 20/20, blocage de connexion (bon mot de passe refusé pendant le blocage), parcours navigateur réel (gestionnaire et administrateur) avec 9 captures, artisan refusé (403), cookies 3/3, simulation hôte admin 19/19, non-régression 27 URL après mise à jour du cœur, `php -l` 13 fichiers, 0 erreur fatale.
+
+### Non fait / reste
+Vérification d'email à l'inscription et suppression de la connexion automatique (LOT6) ; CSP complète (LOT3/15) ; écran « journal de sécurité » dans l'interface (LOT9) ; test HTTP réel de l'hôte admin dès qu'un vhost existe ; 2FA du compte `jonathan` à activer par lui-même (l'admin lui est bloquée tant que ce n'est pas fait).
+
+### Données
+Comptes de test `qa.admin`, `qa.gestion`, `qa.artisan` créés pour les tests puis supprimés. Aucune autre donnée modifiée. Point de restauration : `C:\wamp64\backups-infodevis\lot2-avant-2026-11-03-160514\`.
