@@ -145,6 +145,60 @@ function idc_email_templates_catalog(): array
             'body'    => "Bonjour,\n\n{nom} vient de signer électroniquement le devis {reference}. Vous pouvez démarrer le projet.\n\nL'équipe {site}",
             'vars'    => '{site} {reference} {nom}',
         ],
+        'rdv_rappel_client' => [
+            'label'   => 'Rappel de RDV (client) — automatique',
+            'subject' => '⏰ Rappel : rendez-vous {date} — {site}',
+            'body'    => "Bonjour,\n\nPetit rappel : vous avez rendez-vous avec {entreprise} {date}.\n{adresse}\n\nEn cas d'empêchement, pensez à annuler depuis votre espace : {lien_espace}\n\nL'équipe {site}",
+            'vars'    => '{site} {date} {entreprise} {adresse} {lien_espace}',
+        ],
+        'rdv_rappel_artisan' => [
+            'label'   => 'Rappel de RDV (artisan) — automatique',
+            'subject' => '⏰ Rappel : rendez-vous client {date} — {site}',
+            'body'    => "Bonjour,\n\nRappel : vous avez un rendez-vous client {date}.\n{adresse}\n\nRetrouvez le détail dans votre espace : {lien_espace}\n\nL'équipe {site}",
+            'vars'    => '{site} {date} {adresse} {lien_espace}',
+        ],
+        'avis_demande_client' => [
+            'label'   => 'Demande d\'avis après intervention (client) — automatique',
+            'subject' => 'Comment s\'est passée votre intervention avec {entreprise} ? — {site}',
+            'body'    => "Bonjour,\n\nVotre intervention avec {entreprise} est terminée. Votre avis aide les autres particuliers à choisir le bon professionnel — et ne prend qu'une minute.\n\nDonner mon avis : {lien_avis}\n\nMerci,\nL'équipe {site}",
+            'vars'    => '{site} {entreprise} {lien_avis}',
+        ],
+        'devis_relance_artisan' => [
+            'label'   => 'Relance demande sans réponse (artisan) — automatique',
+            'subject' => '[{site}] Le projet {metier} à {ville} attend toujours une réponse',
+            'body'    => "Bonjour,\n\nLa demande {reference} ({metier} à {ville}) n'a pas encore reçu de réponse. Le client attend : les premiers artisans à répondre ont les meilleures chances d'être retenus.\n\nRépondre depuis votre espace : {lien_espace}\n\nL'équipe {site}",
+            'vars'    => '{site} {reference} {metier} {ville} {lien_espace}',
+        ],
+        'demande_sans_artisan_admin' => [
+            'label'   => 'Demande sans artisan disponible (admin) — automatique',
+            'subject' => '[{site}] ⚠️ Demande {reference} sans artisan correspondant',
+            'body'    => "La demande {reference} ({ville}) n'a pu être transmise à aucun artisan : aucune fiche publiée ne correspond au métier et au département.\n\nÀ traiter manuellement (élargir la zone, contacter un artisan, recruter sur ce métier) : {lien_admin}",
+            'vars'    => '{site} {reference} {ville} {lien_admin}',
+        ],
+        'abonnement_suspendu' => [
+            'label'   => 'Abonnement suspendu après échec de paiement — automatique',
+            'subject' => 'Votre abonnement {plan} est suspendu — {site}',
+            'body'    => "Bonjour,\n\nMalgré nos relances, le paiement de votre abonnement {plan} n'a pas pu aboutir. Votre compte est repassé en formule gratuite.\n\nVous pouvez réactiver votre abonnement à tout moment depuis votre espace : {lien_espace}\n\nL'équipe {site}",
+            'vars'    => '{site} {plan} {lien_espace}',
+        ],
+        'profil_incomplet_artisan' => [
+            'label'   => 'Profil incomplet (artisan) — automatique',
+            'subject' => 'Complétez votre fiche pour recevoir plus de projets — {site}',
+            'body'    => "Bonjour,\n\nVotre fiche {entreprise} est complète à {score}%. Les fiches complètes (photos, description, zone d'intervention, disponibilités) reçoivent nettement plus de demandes.\n\nIl vous manque : {manquants}\n\nCompléter ma fiche : {lien_espace}\n\nL'équipe {site}",
+            'vars'    => '{site} {entreprise} {score} {manquants} {lien_espace}',
+        ],
+        'contact_admin' => [
+            'label'   => 'Message du formulaire de contact (admin)',
+            'subject' => '[{site}] Message de {nom} — {sujet}',
+            'body'    => "Nouveau message reçu via la page contact :\n\nDe : {nom} ({email})\nSujet : {sujet}\n\n{message}",
+            'vars'    => '{site} {nom} {email} {sujet} {message}',
+        ],
+        'article_pending_admin' => [
+            'label'   => 'Article artisan à relire (admin)',
+            'subject' => '[{site}] Article en attente de relecture : {titre}',
+            'body'    => "Un artisan vient de proposer un article :\n\nTitre : {titre}\nAuteur : {nom}\n\nRelire et publier : {lien_admin}",
+            'vars'    => '{site} {titre} {nom} {lien_admin}',
+        ],
     ];
 }
 

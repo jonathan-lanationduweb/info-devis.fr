@@ -1,8 +1,8 @@
 /**
  * Centre de gestion des emails — cartes (test, délivrabilité, journaux,
  * erreurs, modèles, SMTP) + écrans journaux / erreurs / modèles.
- * Routes : #/parametres/emails · #/parametres/emails/journaux ·
- *          #/parametres/emails/erreurs · #/parametres/emails/modeles
+ * Routes : #/parametres/emails · #/emails/journaux ·
+ *          #/emails/erreurs · #/parametres/emails/modeles
  */
 
 import { api, esc, tryApi, debounce } from '../api.js';
@@ -54,8 +54,10 @@ export async function viewEmails(el, params = {}) {
 /* ── Écran 1 : cartes ───────────────────────────────────────────────────── */
 
 async function screenOverview(el) {
+  const token = (screenOverview._t = {});
   el.innerHTML = skeletonRows(7);
   const d = await tryApi(api.get('/emails/overview'), 'Chargement impossible');
+  if (screenOverview._t !== token || !el.isConnected) { return; }
   const s = d.stats;
   const deliv = d.deliverability;
 
@@ -69,8 +71,21 @@ async function screenOverview(el) {
       <div>${footHtml}</div>
     </div>`;
 
+  const cardDeliv = card('shield-check', 'Analyse de délivrabilité',
+        deliv ? stateBadge(deliv.score >= 70 ? 'ok' : (deliv.score >= 40 ? 'inconnu' : 'erreur')) : stateBadge('attente'),
+        deliv ? `
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+            <span>SPF ${stateBadge(deliv.spf.state)}</span>
+            <span>DKIM ${stateBadge(deliv.dkim.state)}</span>
+            <span>DMARC ${stateBadge(deliv.dmarc.state)}</span>
+          </div>
+          <div><strong>Score : ${deliv.score}/100</strong> · domaine ${esc(deliv.domain)} · analysé le ${fmtDate(deliv.checked_at)}</div>
+          ${deliv.recommendations.length ? `<ul style="margin:8px 0 0 16px;">${deliv.recommendations.slice(0, 2).map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}`
+        : 'Vérifie les enregistrements DNS réels (SPF, DKIM, DMARC, MX) du domaine d\'expédition et calcule un score de délivrabilité.',
+        `<button class="ida-btn ida-btn--secondary" data-deliverability>${icon('shield-check', 15)} Analyser la configuration</button>`);
+
   el.innerHTML = `
-    ${pageHead({ title: 'Emails', sub: 'Centre de gestion : tests, délivrabilité, journaux, modèles et configuration SMTP.' })}
+    ${pageHead({ title: 'Emails', sub: 'Vérifiez que vos emails partent bien, testez et gérez vos modèles.' })}
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;">
 
       ${card('send', 'Test d\'email',
@@ -82,19 +97,6 @@ async function screenOverview(el) {
          </div>`,
         `<button class="ida-btn" data-test-email>${icon('send', 15)} Tester un email</button>`)}
 
-      ${card('shield-check', 'Analyse de délivrabilité',
-        deliv ? stateBadge(deliv.score >= 70 ? 'ok' : (deliv.score >= 40 ? 'inconnu' : 'erreur')) : stateBadge('attente'),
-        deliv ? `
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
-            <span>SPF ${stateBadge(deliv.spf.state)}</span>
-            <span>DKIM ${stateBadge(deliv.dkim.state)}</span>
-            <span>DMARC ${stateBadge(deliv.dmarc.state)}</span>
-          </div>
-          <div><strong>Score : ${deliv.score}/100</strong> · domaine ${esc(deliv.domain)} · analysé le ${fmtDate(deliv.checked_at)}</div>
-          ${deliv.recommendations.length ? `<ul style="margin:8px 0 0 16px;">${deliv.recommendations.slice(0, 2).map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}`
-        : 'Vérifie les enregistrements DNS réels (SPF, DKIM, DMARC, MX) du domaine d\'expédition et calcule un score de délivrabilité.',
-        `<button class="ida-btn ida-btn--secondary" data-deliverability>${icon('shield-check', 15)} Analyser la configuration</button>`)}
-
       ${card('list', 'Journaux des emails',
         s.success_rate === null ? stateBadge('attente') : stateBadge(s.success_rate >= 90 ? 'ok' : 'inconnu'),
         `<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;">
@@ -105,7 +107,7 @@ async function screenOverview(el) {
          </div>
          <div style="margin-top:8px;"><strong>Taux de réussite :</strong> ${s.success_rate === null ? '—' : s.success_rate + ' %'}</div>
          <div style="margin-top:4px;color:#94a3b8;">Rétention : ${d.retention_days} jours <a href="#" data-retention>modifier</a></div>`,
-        `<a class="ida-btn ida-btn--secondary" href="#/parametres/emails/journaux">${icon('list', 15)} Voir les journaux</a>`)}
+        `<a class="ida-btn ida-btn--secondary" href="#/emails/journaux">${icon('list', 15)} Voir les journaux</a>`)}
 
       ${card('alert-triangle', 'Erreurs d\'envoi',
         stateBadge(s.recent_errors === 0 ? 'ok' : 'erreur'),
@@ -117,15 +119,23 @@ async function screenOverview(el) {
             <div style="color:#b91c1c;opacity:.8;">${esc(s.last_error.provider)} · ${fmtDate(s.last_error.created_at)}</div>
           </div>`
         : 'Aucune erreur enregistrée. Les échecs d\'envoi apparaîtront ici avec leur message SMTP exact.',
-        `<a class="ida-btn ida-btn--secondary" href="#/parametres/emails/erreurs">${icon('alert-triangle', 15)} Voir les erreurs</a>`)}
+        `<a class="ida-btn ida-btn--secondary" href="#/emails/erreurs">${icon('alert-triangle', 15)} Voir les erreurs</a>`)}
 
       ${card('mail', 'Modèles d\'emails',
         stateBadge('ok'),
         `<div><strong>${d.templates}</strong> modèles administrables : devis, comptes, rendez-vous, avis, paiements, validation artisan…</div>
          <div style="margin-top:8px;color:#94a3b8;">Sujet, contenu, activation, variables documentées, aperçu et envoi de test pour chaque modèle.</div>`,
-        `<a class="ida-btn ida-btn--secondary" href="#/parametres/emails/modeles">${icon('mail', 15)} Gérer les modèles</a>`)}
+        `<a class="ida-btn ida-btn--secondary" href="#/emails/modeles">${icon('mail', 15)} Gérer les modèles</a>`)}
+    </div>
 
-      ${card('settings', 'Configuration SMTP',
+    <div class="ida-advanced">
+      <button type="button" class="ida-advanced__toggle" data-adv-toggle aria-expanded="false">
+        ${icon('chevron-down', 15, 'chev')} Afficher les réglages avancés (délivrabilité, SMTP)
+      </button>
+      <div data-adv hidden>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;margin-top:12px;">
+          ${cardDeliv}
+          ${card('settings', 'Configuration SMTP',
         stateBadge(d.connection.state),
         `<div style="display:grid;grid-template-columns:auto 1fr;gap:3px 10px;">
            <span>Méthode</span><strong>${esc(d.smtp.method)}</strong>
@@ -138,7 +148,17 @@ async function screenOverview(el) {
         `<button class="ida-btn ida-btn--secondary" data-test-conn>${icon('activity', 15)} Tester la connexion</button>
          <button class="ida-btn ida-btn--secondary" data-test-email>${icon('send', 15)} Email de test</button>
          <a class="ida-btn ida-btn--secondary" href="${esc(window.IDA.adminUrl || '/wp-admin/')}admin.php?page=wp-mail-smtp&classic=1" target="_blank" rel="noopener">${icon('external-link', 15)} Réglages SMTP</a>`)}
+        </div>
+      </div>
     </div>`;
+
+  const advT = el.querySelector('[data-adv-toggle]');
+  if (advT) advT.addEventListener('click', () => {
+    const open = advT.getAttribute('aria-expanded') !== 'true';
+    advT.setAttribute('aria-expanded', String(open));
+    advT.lastChild.textContent = open ? ' Masquer les réglages avancés' : ' Afficher les réglages avancés (délivrabilité, SMTP)';
+    el.querySelectorAll('[data-adv]').forEach((x) => { x.hidden = !open; });
+  });
 
   el.querySelectorAll('[data-test-email]').forEach((b) => b.addEventListener('click', openTestDrawer));
   el.querySelector('[data-deliverability]')?.addEventListener('click', async (e) => {

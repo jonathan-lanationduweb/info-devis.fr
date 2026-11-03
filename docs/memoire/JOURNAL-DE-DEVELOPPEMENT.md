@@ -1,0 +1,58 @@
+# Journal de développement — InfoDevis
+
+Journal factuel du projet, alimenté à chaque lot. **Règle :** uniquement des faits vérifiés (commits Git, dates de fichiers, documents datés, commandes exécutées). Lorsqu'une date vient d'un document et non de Git, c'est précisé. Rien n'est reconstitué de mémoire.
+
+---
+
+## Chronologie reconstituée (preuves)
+
+| Période | Événement | Preuve |
+|---|---|---|
+| 07/04/2026 → 15/04/2026 | **Application historique** PHP MVC (`C:\wamp64\www\info-devis`) : 5 commits (« first commit » → « Overhauls email system with PHPMailer, adds calendars, and enhances chatbot »), auteur `info-devis.fr` ; base `infodevis` (46 tables) ; `TODO` listant les demandes (emails non reçus, calendrier type Doctolib, blog artisan, avis clients, responsive dashboards…). | `git log` du dépôt historique ; fichier `TODO` |
+| 19/05 → 25/05/2026 | Dernières modifications de l'application historique (`.env`, `composer.*`, `index.php`). | dates des fichiers |
+| **15/07/2026** | **Migration vers WordPress** : installation WP (base `wordpress`), extension `info-devis-core` (taxonomie `metier`, CPT, rôles), thème (alors enfant d'Astra), migration des données (18 métiers, 6 utilisateurs, 3 artisans, 2 devis, 18 guides, 7 articles, hashs bcrypt conservés), 17 documents. Versions 0.1.0 → 0.3.0 le même jour. Début de la refonte du back-office « InfoDevis Admin » (SPA). | `docs/changelog.md`, `docs/audit-initial.md`, `docs/rapport-migration.md`, `docs/admin-redesign/*` (datés 15-16/07) |
+| 16/07/2026 | Audit sécurité/performance pré-production (`audit-securite-complet.md`) ; emails administrables ; pages catégories, blog, professionnels, prise de RDV ; sauvegardes `backups/auto-2026-07-16-*`, `20260716-categorie-avant`. | docs datés, dossiers `backups/` |
+| **17/07/2026** | **Premier commit de la branche `wordpress`** : « InfoDevis — thème, plugins métier (core + admin), docs et guide de déploiement ». Thème devenu **autonome** (« conversion fidèle du site original »), Tailwind compilé, nouvelles fonctionnalités (`docs/nouvelles-fonctionnalites.md`), tests responsive. | `git log --reverse` |
+| 17/07 → 24/07/2026 | 33 commits : fiche artisan (bulles d'expertise, notes, stats), header/menu, PWA (manifest, service worker, offline, `README.md` du 20/07), `DEPLOY.md`, export « prod » `backups/info-devis-prod-2026-07-21.sql`, `deploy/DEPLOY-WINSCP.md` (21/07), `.env`/`.env.example` + `STRUCTURE.md` (23/07). Dernier commit **24/07/2026**. | `git log`, dates des fichiers |
+| 27/08/2026 | `docs/synthese-projet-infodevis.md` (synthèse pour le mémoire). | date du fichier |
+| **31/08/2026** (non committé) | Lots successifs documentés et sauvegardés hors web-root (`C:\wamp64\backups-infodevis\*-2026-08-31-*`) : pré-production (`production-readiness.md`, `.htaccess` durci, `wp-config-prod.php` complété), RGPD (export/effacement/suppression de compte, rétention des journaux), nettoyage des comptes de recette, automatisations (`automations.php`, écran `/automatisations`), correction Stripe (checkout/retour), visibilité des métiers + carousel d'accueil (`metier-display.php`, `home-carousel.php`), aperçus, assets locaux (Font Awesome, images rapatriées), puis **simplification de l'administration** (navigation 5 sections, hubs, deux niveaux simple/avancé, `IDA_VERSION 1.3.0`, `CHANGELOG-simplification.md`). | dates des fichiers, `git status` (75 chemins non committés), docs du 31/08 |
+| **03/11/2026** | Fin du lot « simplification » (correctifs responsive 375 px, garde de supersession des vues, console propre, suppression du compte de test `qa.ux`). **Lancement du programme d'audit : LOT1 réalisé** (ce journal). | session de travail, `docs/audit/*` |
+
+> Note d'honnêteté : les documents de juillet mentionnent explicitement une assistance par outil (« Auteur : Claude (assistant de migration) » dans `audit-initial.md`). La part exacte entre conception humaine et production assistée n'est pas déductible des fichiers ; le dossier mémoire (LOT12) devra la décrire tel que l'étudiant l'a vécue, sans attribution automatique.
+
+---
+
+## LOT1 — Audit technique et inventaire complet — 03/11/2026
+
+**Objectif :** établir un état initial mesurable, sans rien modifier ni supprimer.
+
+### Ce qui a été fait (vérifié)
+1. Point de restauration créé **avant** toute action : `C:\wamp64\backups-infodevis\lot1-audit-2026-11-03-152748\` (bases `wordpress` 29 tables + `infodevis` 46 tables, plugins maison, thème sans `node_modules`, uploads, config/PWA/deploy/docs). Archives contrôlées (70/220/31/82 entrées).
+2. **Test de restauration réel** : import de `db-wordpress.sql` dans une base temporaire `idv_restore_test_lot1` → 29 tables, 96 posts, 3 users, 195 options restaurés ; base temporaire supprimée ; base de travail vérifiée intacte.
+3. Inventaire : environnement, Git, 3 composants maison (≈ 21 700 lignes PHP, 5 400 JS, 4 600 CSS + 440 Ko Tailwind), extensions tierces, dépendances, 44 routes REST, 34 handlers admin-post/ajax, 6 shortcodes, 19 crons, 29 tables, 18 métiers, 3 utilisateurs, 18 options maison, 66 clés de métadonnées.
+4. Mesures HTTP non authentifiées (41 URL) et en-têtes de sécurité.
+5. Comparaison avec l'application historique (md5 des assets, Git, base `infodevis`).
+6. Rédaction : `docs/audit/inventaire-technique.md`, `architecture-actuelle.md`, `code-herite-et-inutilise.md`, `dette-technique.md`, `docs/memoire/INDEX-DOCUMENTATION.md`, ce journal.
+
+### Problèmes découverts (résumé — détail et gravité dans `dette-technique.md`)
+- 🔴 75 chemins non committés depuis le 24/07 (tout le travail du 31/08).
+- 🔴 `themes/info-devis/.vscode/github-accounts.json` (email + sessionId GitHub) servi en HTTP.
+- 🟠 énumération d'utilisateurs possible (`/?author=1` → `/author/jonathan/`) ; XML-RPC `system.listMethods` répond ; aucun rate-limit/MFA à la connexion ni à l'inscription ; rôle `gestionnaire` trop large (sauvegardes SQL, journaux) ; secrets locaux à faire tourner avant prod ; `backups/` sous la racine web.
+- 🟡 code hérité/mort (shortcodes V1 jamais rendus, devis v1 encore exposé, 4 fonctions mortes, `uninstall.php` obsolète, doublons de journaux/réglages), documentation contradictoire (tables maison, thème Astra, routes, gestionnaire), polices en doublon, `favicon.ico` 404, application historique toujours servie localement, aucun test automatisé.
+- 🟢 intégrité de la base : 0 orphelin.
+
+### Fichiers modifiés
+Aucun fichier de code. Fichiers **créés** : les 6 documents ci-dessus + `RESTAURATION.md` dans le dossier de sauvegarde + scripts temporaires d'extraction dans le dossier de travail de session (hors projet).
+
+### Tests effectués
+Restauration SQL sur base isolée (OK) ; 41 requêtes HTTP ; `php -r` sur `wp-load.php` (extraction base) ; greps/md5/`git`.
+
+### Risques restants
+Tout le reste des lots ; en particulier, tant que A1 et B1 ne sont pas traités, le travail est à la merci d'un incident poste et un fichier de session est exposé en local.
+
+### Décisions nécessitant ton accord (fin de LOT1)
+1. **Committer maintenant** l'état actuel (branche `wordpress` ou nouvelle branche `audit/lot1`) pour sécuriser le travail du 31/08 et du 03/11.
+2. **Retirer immédiatement** `.vscode/github-accounts.json` du thème (déplacement hors site) et révoquer la session GitHub correspondante.
+3. Choix d'architecture admin (G1), périmètre du rôle gestionnaire (G2) — à étudier en LOT2 avec comparaison écrite avant toute modification.
+4. Devenir de l'application historique et de la base `infodevis` (G4), des comptes `artisan`/`vermont` (G5), de `page-d-exemple` et des brouillons (E2) — aucune suppression sans ton accord.
+5. Licence du code maison et attributions (G6).

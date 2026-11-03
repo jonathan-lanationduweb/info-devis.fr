@@ -8,7 +8,7 @@ import {
   pageHead, openDrawer, toast, skeletonRows, field, input, textarea,
   switchInput, imagePickerHtml, mountImagePickers, readForm,
 } from '../ui.js';
-import { store } from '../app.js';
+import { store, navigate } from '../app.js';
 
 const CFG = window.IDA;
 
@@ -185,13 +185,17 @@ const SECTIONS = [
 
 export async function viewHomeEditor(el) {
   el.innerHTML = pageHead({
-    breadcrumb: '<a href="#/site">Gestion du site</a> › Accueil',
     title: 'Page d\'accueil',
-    sub: 'Chaque section s\'édite dans son panneau. Les modifications sont visibles immédiatement sur le site.',
-    actions: `<a class="ida-btn ida-btn--secondary" href="${esc(CFG.homeUrl)}" target="_blank" rel="noopener">${icon('external-link', 15)} Aperçu</a>`,
+    sub: 'Activez, modifiez et réorganisez les sections de votre page d\'accueil. Les modifications sont visibles immédiatement sur le site.',
+    actions: `<a class="ida-btn ida-btn--secondary" href="${esc(CFG.homeUrl)}" target="_blank" rel="noopener">${icon('external-link', 15)} Voir le site</a>`,
   }) + skeletonRows(6);
 
+  const token = (viewHomeEditor._t = {});
   const data = await api.get('/home');
+  // Résumé du carousel « Métiers mis en avant » (carte dédiée dans le hub).
+  let carousel = null;
+  try { carousel = await api.get('/home/carousel'); } catch (e) { carousel = null; }
+  if (viewHomeEditor._t !== token || !el.isConnected) { return; }
   let sections = data.sections;
 
   const render = () => {
@@ -204,7 +208,25 @@ export async function viewHomeEditor(el) {
       return div;
     })();
 
-    listEl.innerHTML = SECTIONS.map((s) => {
+    // Carte « Métiers mis en avant » → ouvre l'éditeur de carousel.
+    let carouselCard = '';
+    if (carousel) {
+      const total = (carousel.available || []).length;
+      const sel = (carousel.settings.metiers || []).length;
+      const shown = sel > 0 ? sel + ' sélectionné' + (sel > 1 ? 's' : '') : 'tous affichés';
+      const actif = Number(carousel.settings.active) ? 'Carousel actif' : 'Carousel inactif';
+      carouselCard = `
+        <div class="ida-section-row" style="background:var(--ida-primary-soft,#e7f1ec);">
+          <span class="grip" aria-hidden="true">${icon('wrench', 16)}</span>
+          <div class="info">
+            <strong>Métiers mis en avant</strong>
+            <small>${total} métiers disponibles · ${esc(shown)} · ${esc(actif)}</small>
+          </div>
+          <button class="ida-btn ida-btn--secondary ida-btn--sm" data-open-carousel>${icon('pencil', 13)} Modifier</button>
+        </div>`;
+    }
+
+    listEl.innerHTML = carouselCard + SECTIONS.map((s) => {
       const v = sections[s.key];
       const preview = v.title || v.texte || (v.items ? v.items.join(' · ') : '') || '';
       return `
@@ -233,6 +255,8 @@ export async function viewHomeEditor(el) {
     listEl.querySelectorAll('[data-edit]').forEach((btn) => {
       btn.addEventListener('click', () => openSectionDrawer(btn.dataset.edit));
     });
+    const carBtn = listEl.querySelector('[data-open-carousel]');
+    if (carBtn) { carBtn.addEventListener('click', () => navigate('/site/carousel')); }
   };
 
   const save = async (key) => {

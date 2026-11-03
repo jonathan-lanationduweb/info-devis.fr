@@ -9,13 +9,15 @@ $GLOBALS['idv_has_sidebar'] = true;
 $idv_user = $args['user'] ?? wp_get_current_user();
 $idv_name = $idv_user->display_name ?: 'Mon espace';
 
+// 4e valeur = libellé court réservé à la barre de navigation mobile du bas
+// (mot unique, pour rester lisible et sans retour à la ligne dès 320 px).
 $idv_links = [
-    [home_url('/dashboard/client/'), 'dashboard', 'Tableau de bord'],
-    [home_url('/dashboard/client/devis/'), 'architecture', 'Mes Projets'],
-    [home_url('/dashboard/client/disponibilites/'), 'schedule', 'Dispos artisans'],
-    [home_url('/dashboard/client/avis/'), 'star_rate', 'Mes Avis'],
-    [home_url('/mes-rdv/'), 'event_available', 'Mes RDV'],
-    [home_url('/dashboard/client/profile/'), 'account_circle', 'Mon profil'],
+    [home_url('/dashboard/client/'), 'dashboard', 'Tableau de bord', 'Accueil'],
+    [home_url('/dashboard/client/devis/'), 'architecture', 'Mes Projets', 'Projets'],
+    [home_url('/dashboard/client/disponibilites/'), 'schedule', 'Dispos artisans', 'Dispos'],
+    [home_url('/dashboard/client/avis/'), 'star_rate', 'Mes Avis', 'Avis'],
+    [home_url('/mes-rdv/'), 'event_available', 'Mes RDV', 'RDV'],
+    [home_url('/dashboard/client/profile/'), 'account_circle', 'Mon profil', 'Profil'],
 ];
 $idv_current = trailingslashit((string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH));
 $idv_is_active = static function (string $url) use ($idv_current): bool {
@@ -111,13 +113,15 @@ $idv_is_active = static function (string $url) use ($idv_current): bool {
 
 <!-- ── Bottom nav mobile ──────────────────────────────────────── -->
 <nav class="fixed bottom-0 left-0 right-0 z-30 bg-[#faf9f8]/95 backdrop-blur-xl border-t border-outline-variant/10 flex items-center justify-around h-16 md:hidden">
-  <?php foreach ($idv_links as [$idv_url, $idv_icon, $idv_label]) :
+  <?php foreach ($idv_links as $idv_link) :
+      [$idv_url, $idv_icon, $idv_label] = $idv_link;
+      $idv_short = $idv_link[3] ?? $idv_label; // libellé court dédié
       $idv_on = $idv_is_active($idv_url);
   ?>
     <a href="<?php echo esc_url($idv_url); ?>"
-      class="flex flex-col items-center justify-center gap-0.5 flex-1 py-2 <?php echo $idv_on ? 'text-primary' : 'text-on-surface-variant'; ?> transition-colors">
+      class="flex flex-col items-center justify-center gap-0.5 flex-1 min-w-0 py-2 <?php echo $idv_on ? 'text-primary' : 'text-on-surface-variant'; ?> transition-colors">
       <span class="material-symbols-outlined text-[22px]" style="<?php echo $idv_on ? "font-variation-settings:'FILL' 1,'wght' 300,'GRAD' 0,'opsz' 24" : ''; ?>"><?php echo esc_html($idv_icon); ?></span>
-      <span class="text-[9px] font-bold uppercase tracking-widest"><?php echo esc_html($idv_label); ?></span>
+      <span class="text-[10px] font-bold uppercase tracking-tight leading-none whitespace-nowrap"><?php echo esc_html($idv_short); ?></span>
     </a>
   <?php endforeach; ?>
 </nav>

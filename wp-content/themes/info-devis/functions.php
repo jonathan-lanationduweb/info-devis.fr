@@ -8,8 +8,25 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('IDV_THEME_VERSION', '1.3.8');
+define('IDV_THEME_VERSION', '1.4.0');
 define('IDV_THEME_URI', get_template_directory_uri());
+
+/**
+ * Page de connexion personnalisée : le formulaire poste vers wp-login.php, qui
+ * exige le cookie de test WordPress. Comme la page /connexion/ n'est pas
+ * wp-login.php, ce cookie n'était jamais posé → « les cookies sont bloqués »
+ * pour tout visiteur arrivant directement sur la page. On le pose au rendu,
+ * exactement comme le fait wp-login.php sur sa propre page (GET).
+ */
+add_action('template_redirect', static function (): void {
+    if (is_page('connexion') && !isset($_COOKIE[TEST_COOKIE]) && !headers_sent()) {
+        $secure = 'https' === parse_url(home_url(), PHP_URL_SCHEME);
+        setcookie(TEST_COOKIE, 'WP Cookie check', 0, COOKIEPATH, COOKIE_DOMAIN, $secure);
+        if (SITECOOKIEPATH !== COOKIEPATH) {
+            setcookie(TEST_COOKIE, 'WP Cookie check', 0, SITECOOKIEPATH, COOKIE_DOMAIN, $secure);
+        }
+    }
+});
 
 add_action('after_setup_theme', static function (): void {
     add_theme_support('title-tag');
@@ -28,13 +45,9 @@ add_action('wp_enqueue_scripts', static function (): void {
         [],
         null
     );
-    // Font Awesome 7 — icônes originales (pas d'emojis).
-    wp_enqueue_style(
-        'idv-fontawesome',
-        'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.1/css/all.min.css',
-        [],
-        null
-    );
+    // Font Awesome 7 — AUTO-HÉBERGÉ (licence CC BY 4.0 / SIL OFL / MIT).
+    // Plus d'appel externe cdnjs : CSS + webfonts servis depuis le thème.
+    wp_enqueue_style('idv-fontawesome', IDV_THEME_URI . '/assets/css/fontawesome-local.css', [], '7.0.1');
 
     // CSS originaux copiés tels quels + layout extrait de main.php.
     wp_enqueue_style('idv-theme-tokens', IDV_THEME_URI . '/assets/css/theme.css', [], IDV_THEME_VERSION);
@@ -73,9 +86,10 @@ add_action('wp_enqueue_scripts', static function (): void {
 /* Perf : préconnexion aux origines de polices/icônes externes. */
 add_filter('wp_resource_hints', static function (array $hints, string $relation): array {
     if ($relation === 'preconnect') {
+        // Font Awesome est désormais auto-hébergé (plus de cdnjs). Reste Google
+        // Fonts uniquement pour Material Symbols (police à ligatures non subsettable ici).
         $hints[] = ['href' => 'https://fonts.googleapis.com'];
         $hints[] = ['href' => 'https://fonts.gstatic.com', 'crossorigin'];
-        $hints[] = ['href' => 'https://cdnjs.cloudflare.com'];
     }
     return $hints;
 }, 10, 2);
@@ -396,8 +410,22 @@ function idv_contact(string $key): string
     return (string) get_option('idv_contact_' . $key, $defaults[$key] ?? '');
 }
 
-/*
- * La barre d'admin (masquée pour clients/artisans) et le contrôle d'accès
- * (wp-admin, wp-login → /connexion/) sont désormais regroupés dans le fichier
- * de sécurité isolé : info-devis-core/includes/access-control.php
+/**
+ * Barre d'admin masquée sur le front pour les clients et artisans
+ * (le site original n'en a pas ; l'équipe garde son propre réglage
+ * via infodevis-admin).
  */
+add_filter('show_admin_bar', static function ($show) {
+    $idv_user = wp_get_current_user();
+    if ($idv_user->exists() && array_intersect(['client', 'artisan'], (array) $idv_user->roles)) {
+        return false;
+    }
+    return $show;
+});
+
+
+// Empecher l'acces à wp-admin à tout le monde sauf admin 
+
+
+// Empecher l'accès à wp-login , sur mon projet on se connecte uniquement sur /connexion/
+

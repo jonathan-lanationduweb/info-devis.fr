@@ -538,21 +538,80 @@ add_action('admin_post_idc_rdv_status', static function (): void {
         $fail('erreur');
     }
 
-    update_post_meta($rdv_id, '_idc_statut', $statut);
-
-    $date = (string) get_post_meta($rdv_id, '_idc_date_rdv', true);
-    $vars = ['{date}' => $date, '{entreprise}' => get_the_title($fiche_id)];
-    if ($statut === 'confirme' && ($client = get_userdata($client_id))) {
-        idc_send_mail('rdv_confirme_client', $client->user_email, $vars + ['{nom}' => $client->display_name]);
-        do_action('idc_rdv_confirmed', (int) $client->ID, $date, get_the_title($fiche_id));
-    } elseif ($statut === 'annule') {
-        // Prévenir l'autre partie.
-        if ($is_owner_artisan && ($client = get_userdata($client_id))) {
-            idc_send_mail('rdv_annule', $client->user_email, $vars + ['{nom}' => $client->display_name]);
-        } elseif ($is_owner_client && ($artisan_user = get_userdata((int) get_post_meta($fiche_id, '_idc_user_id', true)))) {
-            idc_send_mail('rdv_annule', $artisan_user->user_email, $vars + ['{nom}' => $artisan_user->display_name]);
-        }
+    // Voie officielle unique : transitions, notifications, journalisation.
+    $result = idc_rdv_set_status($rdv_id, $statut, ['source' => 'front']);
+    if (is_wp_error($result)) {
+        $fail('erreur');
     }
 
     $fail('statut_ok');
 });
+
+/**
+ * Voie officielle UNIQUE pour changer le statut d'un rendez-vous.
+ * Utilisée par le parcours artisan/client (admin-post) ET par le back-office.
+ *
+ * Statuts : propose | confirme | annule | termine.
+ * Centralise : contrôle des transitions autorisées, notifications client ET
+ * artisan (email + notification interne), journalisation.
+ * Anti-double effet de bord : aucun changement si le statut est déjà celui demandé.
+ *
+ * @return true|WP_Error
+ */
+function idc_rdv_set_status(int $rdv_id, string $statut, array $context = [])
+{
+    if (get_post_type($rdv_id) !== 'rdv') {
+        return new WP_Error('idc_not_rdv', 'Rendez-vous introuvable.', ['status' => 404]);
+    }
+    if (!in_array($statut, ['propose', 'confirme', 'annule', 'termine'], true)) {
+        return new WP_Error('idc_bad_status', 'Statut de RDV invalide : ' . $statut, ['status' => 400]);
+    }
+    $current = (string) get_post_meta($rdv_id, '_idc_statut', true) ?: 'propose';
+    if ($current === $statut) {
+        return true; // anti-double
+    }
+    $transitions = [
+        'propose'  => ['confirme', 'annule'],
+        'confirme' => ['annule', 'termine'],
+        'annule'   => [],
+        'termine'  => [],
+    ];
+    if (!in_array($statut, $transitions[$current] ?? [], true)) {
+        return new WP_Error('idc_bad_transition', 'Transition non autorisée : ' . $current . ' → ' . $statut, ['status' => 409]);
+    }
+
+    update_post_meta($rdv_id, '_idc_statut', $statut);
+
+    $fiche_id   = (int) get_post_meta($rdv_id, '_idc_artisan_post_id', true);
+    $client_id  = (int) get_post_meta($rdv_id, '_idc_client_user_id', true);
+    $date       = (string) get_post_meta($rdv_id, '_idc_date_rdv', true);
+    $entreprise = $fiche_id ? get_the_title($fiche_id) : '';
+    $client     = $client_id ? get_userdata($client_id) : false;
+    $artisan_u  = $fiche_id ? get_userdata((int) get_post_meta($fiche_id, '_idc_user_id', true)) : false;
+    $vars       = ['{date}' => $date, '{entreprise}' => $entreprise];
+
+    if ($statut === 'confirme') {
+        if ($client) {
+            idc_send_mail('rdv_confirme_client', $client->user_email, $vars + ['{nom}' => $client->display_name], ['type' => 'post', 'id' => $rdv_id]);
+            if (function_exists('idc_notify')) {
+                idc_notify($client_id, 'rdv_confirmed', 'Rendez-vous confirmé', $entreprise . ' a confirmé votre rendez-vous du ' . $date . '.');
+            }
+            do_action('idc_rdv_confirmed', $client_id, $date, $entreprise);
+        }
+    } elseif ($statut === 'annule') {
+        // Les deux parties sont prévenues, quelle que soit l'origine de l'annulation.
+        if ($client) {
+            idc_send_mail('rdv_annule', $client->user_email, $vars + ['{nom}' => $client->display_name], ['type' => 'post', 'id' => $rdv_id]);
+        }
+        if ($artisan_u) {
+            idc_send_mail('rdv_annule', $artisan_u->user_email, $vars + ['{nom}' => $artisan_u->display_name], ['type' => 'post', 'id' => $rdv_id]);
+        }
+    }
+    // 'termine' : pas d'email ici — la sollicitation d'avis est gérée par le cron.
+
+    if (function_exists('idc_automation_log')) {
+        idc_automation_log('rdv_statut', 'RDV #' . $rdv_id, 'ok',
+            $current . ' → ' . $statut . ' (source ' . ($context['source'] ?? 'admin') . ')');
+    }
+    return true;
+}

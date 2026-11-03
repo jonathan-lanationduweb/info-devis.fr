@@ -78,8 +78,16 @@ define('DISALLOW_FILE_EDIT', true);
 define('FORCE_SSL_ADMIN',    true);
 define('WP_DEBUG',           false);
 define('WP_DEBUG_DISPLAY',   false);
+// Journalisation d'erreurs hors web-root (fichier non public), écran off.
+define('WP_DEBUG_LOG',       dirname(__DIR__) . '/../logs/php-error.log');
 define('FS_METHOD',          'direct');
 define('WP_AUTO_UPDATE_CORE', 'minor');
+define('WP_ENVIRONMENT_TYPE', 'production');
+// WP-Cron déclenché par un cron SYSTÈME (crontab appelant wp-cron.php toutes les
+// 5 min) et non par le trafic → fiabilité des tâches critiques (Stripe, grâce).
+define('DISABLE_WP_CRON',    true);
+// Sauvegardes stockées HORS du web-root (à créer/ajuster selon l'hébergeur).
+define('IDC_BACKUPS_DIR',    dirname(__DIR__) . '/../backups-infodevis');
 
 // ── Emails (WP Mail SMTP — clés dans .env) ───────────────────────────────
 if (idv_env('SMTP_USER') !== '') {

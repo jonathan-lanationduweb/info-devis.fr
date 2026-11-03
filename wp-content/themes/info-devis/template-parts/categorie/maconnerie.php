@@ -23,7 +23,7 @@ $idv_related = $args['related'];
         </div>
       </div>
       <div class="lg:col-span-7 relative h-[600px] rounded-2xl overflow-hidden group">
-        <img class="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" src="https://images.unsplash.com/photo-1590856029826-c7a73142bbf1?w=1200&q=80" alt="Maçonnerie">
+        <img class="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" src="<?php echo esc_url(IDV_THEME_URI . '/assets/images/imported/ux-ac172f2a655af0fc.jpg'); ?>" alt="Maçonnerie">
         <div class="absolute inset-0 bg-gradient-to-r from-background/40 to-transparent"></div>
         <div class="absolute bottom-8 right-8 bg-surface-container-lowest/80 backdrop-blur-md p-6 rounded-xl border border-outline-variant/10 shadow-2xl max-w-xs">
           <p class="text-xs font-label tracking-widest uppercase text-on-surface-variant mb-2">Qualité Garantie</p>
@@ -35,12 +35,12 @@ $idv_related = $args['related'];
 
   <section class="px-8 mb-32 max-w-[1440px] mx-auto">
     <div class="grid grid-cols-1 md:grid-cols-4 grid-rows-2 gap-4 h-[800px]">
-      <div class="md:col-span-2 md:row-span-2 rounded-2xl overflow-hidden relative group"><img class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" src="https://images.unsplash.com/photo-1504307651254-35680f356dfd?w=800&q=80" alt="Fondations">
+      <div class="md:col-span-2 md:row-span-2 rounded-2xl overflow-hidden relative group"><img class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" src="<?php echo esc_url(IDV_THEME_URI . '/assets/images/imported/ux-72b5c525e299a9fe.jpg'); ?>" alt="Fondations">
         <div class="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-8"><span class="text-white font-headline text-2xl italic">Fondations Structurelles</span></div>
       </div>
-      <div class="rounded-2xl overflow-hidden relative group"><img class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" src="https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=800&q=80" alt="Brique"></div>
-      <div class="rounded-2xl overflow-hidden relative group"><img class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" src="https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=800&q=80" alt="Pierre"></div>
-      <div class="md:col-span-2 rounded-2xl overflow-hidden relative group"><img class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" src="https://images.unsplash.com/photo-1590856029826-c7a73142bbf1?w=800&q=80" alt="Maçonnerie artisanale"></div>
+      <div class="rounded-2xl overflow-hidden relative group"><img class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" src="<?php echo esc_url(IDV_THEME_URI . '/assets/images/imported/ux-8abbcae09f3deba6.jpg'); ?>" alt="Brique"></div>
+      <div class="rounded-2xl overflow-hidden relative group"><img class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" src="<?php echo esc_url(IDV_THEME_URI . '/assets/images/imported/ux-b84d0cac11150472.jpg'); ?>" alt="Pierre"></div>
+      <div class="md:col-span-2 rounded-2xl overflow-hidden relative group"><img class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" src="<?php echo esc_url(IDV_THEME_URI . '/assets/images/imported/ux-939a638af5db6067.jpg'); ?>" alt="Maçonnerie artisanale"></div>
     </div>
   </section>
 

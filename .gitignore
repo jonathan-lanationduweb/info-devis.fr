@@ -57,3 +57,10 @@ Thumbs.db
 # Dépendances de build (Tailwind) — le CSS compilé est versionné, pas les deps
 node_modules/
 wp-content/themes/info-devis/node_modules/
+
+# --- Outils de dev locaux : jamais versionnés ---
+.claude/
+**/.claude/
+.vscode/
+**/.vscode/
+CLAUDE.md

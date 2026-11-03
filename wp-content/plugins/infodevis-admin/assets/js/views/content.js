@@ -221,7 +221,7 @@ export async function viewEditor(el, type, params) {
 
 /* ── Métiers (cartes + drag & drop) ─────────────────────────────────────── */
 
-export async function viewMetiers(el) {
+export async function viewMetiers(el, params = {}) {
   el.innerHTML = pageHead({
     title: 'Métiers',
     sub: 'Glissez-déposez pour définir l\'ordre d\'affichage sur le site.',
@@ -234,9 +234,11 @@ export async function viewMetiers(el) {
 
   let rows = (await api.get('/metiers')).rows;
   const rowsEl = el.querySelector('[data-rows]');
+  if (!rowsEl) { return; } // navigation changée pendant le chargement : la vue a été remplacée
   let filter = '';
 
   const render = () => {
+    if (!rowsEl.isConnected) { return; } // vue remplacée : ne pas écrire dans un nœud détaché
     const visible = rows.filter((r) => r.name.toLowerCase().includes(filter));
     rowsEl.innerHTML = visible.length ? visible.map((m) => `
       <div class="ida-metier-row" draggable="true" data-id="${m.id}">
@@ -291,7 +293,8 @@ export async function viewMetiers(el) {
 
   const openMetierDrawer = (m) => {
     const isNew = !m;
-    m = m || { name: '', description: '', image: '', icon: '', prix_min: '', prix_max: '', meta_title: '', meta_description: '', hidden: false };
+    m = m || { name: '', description: '', image: '', icon: '', prix_min: '', prix_max: '', meta_title: '', meta_description: '', hidden: false, visibility: {}, home_image: '', home_accroche: '', home_texte: '', home_icon: '' };
+    const vget = (z) => { const v = (m.visibility || {})[z]; return v === undefined ? true : !!v; };
     openDrawer({
       title: isNew ? 'Ajouter un métier' : m.name,
       width: 520,
@@ -305,10 +308,26 @@ export async function viewMetiers(el) {
           ${field('Prix max (€)', input('prix_max', m.prix_max, 'type="number"'))}
         </div>
         <hr style="border:none;border-top:1px solid var(--ida-border);margin:16px 0;">
+        <h3 style="font-size:13px;margin:0 0 12px;">Visibilité</h3>
+        <p class="ida-field__hint" style="margin:-6px 0 10px;">Masquer d'une zone ne supprime pas le métier (la page continue d'exister).</p>
+        ${field('', switchInput('vis_site', vget('site'), 'Page métier visible sur le site'))}
+        ${field('', switchInput('vis_annuaire', vget('annuaire'), 'Visible dans l\'annuaire'))}
+        ${field('', switchInput('vis_devis', vget('devis'), 'Proposé dans le formulaire de devis'))}
+        ${field('', switchInput('vis_accueil', vget('accueil'), 'Affiché sur l\'accueil'))}
+        ${field('', switchInput('vis_carousel', vget('carousel'), 'Éligible au carousel d\'accueil'))}
+        ${field('', switchInput('vis_filtres', vget('filtres'), 'Disponible dans les filtres'))}
+        <hr style="border:none;border-top:1px solid var(--ida-border);margin:16px 0;">
+        <h3 style="font-size:13px;margin:0 0 4px;">Apparence sur l'accueil</h3>
+        <p class="ida-field__hint" style="margin:0 0 10px;">Laisser vide = hérité automatiquement du métier (jamais de doublon).</p>
+        ${field('Image carousel (override)', imagePickerHtml('home_image', m.home_image || ''))}
+        ${field('Accroche accueil', input('home_accroche', m.home_accroche || ''), 'Titre affiché sur la carte carousel (sinon le nom du métier).')}
+        ${field('Texte court accueil', textarea('home_texte', m.home_texte || '', 2))}
+        ${field('Icône accueil (Material Symbols)', input('home_icon', m.home_icon || '', 'placeholder="handyman"'))}
+        <hr style="border:none;border-top:1px solid var(--ida-border);margin:16px 0;">
         <h3 style="font-size:13px;margin:0 0 12px;">SEO</h3>
         ${field('Meta title', input('meta_title', m.meta_title))}
         ${field('Meta description', textarea('meta_description', m.meta_description, 3))}
-        ${field('', switchInput('hidden', m.hidden, 'Masquer ce métier sur le site'))}`,
+        ${field('', switchInput('hidden', m.hidden, 'Masquer ce métier sur le site (toutes zones)'))}`,
       footer: `
         <button class="ida-btn ida-btn--secondary" data-cancel>Annuler</button>
         <button class="ida-btn ida-btn--primary" data-save>${icon('save', 15)} Enregistrer</button>`,
@@ -318,6 +337,11 @@ export async function viewMetiers(el) {
         drawer.querySelector('[data-save]').addEventListener('click', async () => {
           const form = readForm(drawer.querySelector('.ida-drawer__body'));
           if (!form.name.trim()) { toast('Le nom est obligatoire', 'error'); return; }
+          // Regrouper les drapeaux de visibilité en objet + retirer les clés plates.
+          form.visibility = {};
+          ['site', 'annuaire', 'devis', 'accueil', 'carousel', 'filtres'].forEach((z) => {
+            form.visibility[z] = !!form['vis_' + z]; delete form['vis_' + z];
+          });
           if (isNew) {
             await tryApi(api.post('/metiers', form), 'Création');
             rows = (await api.get('/metiers')).rows;
@@ -334,6 +358,7 @@ export async function viewMetiers(el) {
   };
 
   el.querySelector('[data-add]').addEventListener('click', () => openMetierDrawer(null));
+  if (params && params.new) { openMetierDrawer(null); } // + Nouveau → Nouveau métier
   el.querySelector('input[type=search]').addEventListener('input', debounce((e) => {
     filter = e.target.value.trim().toLowerCase();
     render();

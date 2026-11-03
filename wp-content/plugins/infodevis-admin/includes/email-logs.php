@@ -80,6 +80,13 @@ function ida_email_provider(): string
 add_filter('wp_mail', static function (array $atts): array {
     global $wpdb, $ida_current_log_id;
 
+    // Renvoi automatique d'une ligne existante : pas de nouvelle ligne,
+    // les hooks succeeded/failed mettent à jour la ligne d'origine.
+    if (!empty($GLOBALS['ida_retry_of'])) {
+        $ida_current_log_id = (int) $GLOBALS['ida_retry_of'];
+        return $atts;
+    }
+
     $to = $atts['to'] ?? '';
     if (is_array($to)) {
         $to = implode(', ', $to);
@@ -216,15 +223,40 @@ function ida_email_logs_query(array $args): array
 
 /* ── Rétention ──────────────────────────────────────────────────────────── */
 
+/** Rétention du squelette technique (défaut 30 j — décision du 31/08/2026). */
 function ida_email_retention_days(): int
 {
-    return max(7, min(730, (int) get_option('idv_email_retention_days', 90)));
+    return max(7, min(730, (int) get_option('idv_email_retention_days', 30)));
 }
 
+/** Fenêtre au-delà de laquelle les données PERSONNELLES sont purgées (30 j, RGPD). */
+function ida_email_pii_days(): int
+{
+    return 30;
+}
+
+/**
+ * Purge quotidienne (réutilise le cron existant idv_email_logs_purge) :
+ *  1. après 30 j → efface les données personnelles (corps complet des emails
+ *     en échec, en-têtes, extrait, destinataire, sujet) même si la ligne est
+ *     conservée plus longtemps pour le suivi technique ;
+ *  2. après la rétention configurée (défaut 30 j) → supprime la ligne.
+ */
 add_action('idv_email_logs_purge', static function (): void {
     global $wpdb;
+    $table = ida_email_logs_table();
+    // 1. Scrub des données personnelles au-delà de 30 jours.
+    $pii_cutoff = gmdate('Y-m-d H:i:s', strtotime('-' . ida_email_pii_days() . ' days'));
     $wpdb->query($wpdb->prepare(
-        'DELETE FROM ' . ida_email_logs_table() . ' WHERE created_at < %s',
+        "UPDATE {$table}
+         SET failed_body = '', failed_headers = '', excerpt = '',
+             recipient_email = '(purgé)', subject = '(purgé)'
+         WHERE created_at < %s AND (failed_body <> '' OR recipient_email <> '(purgé)')",
+        $pii_cutoff
+    ));
+    // 2. Suppression complète au-delà de la rétention configurée.
+    $wpdb->query($wpdb->prepare(
+        "DELETE FROM {$table} WHERE created_at < %s",
         gmdate('Y-m-d H:i:s', strtotime('-' . ida_email_retention_days() . ' days'))
     ));
 });
@@ -234,3 +266,80 @@ add_action('init', static function (): void {
         wp_schedule_event(time() + HOUR_IN_SECONDS, 'daily', 'idv_email_logs_purge');
     }
 });
+
+/* ── Nouvelle tentative automatique des emails échoués ──────────────────── */
+/*
+ * Backoff exponentiel : 1re retentative N minutes après l'échec, puis x4 à
+ * chaque tentative (15 min → 1 h → 4 h par défaut). Nombre de tentatives et
+ * délai configurables (Réglages → Automatisations). Après épuisement, la
+ * ligne reste en échec non résolu : elle remonte dans « À traiter » et les
+ * administrateurs reçoivent une notification interne (pas un email, qui
+ * échouerait probablement aussi).
+ */
+
+add_filter('cron_schedules', static function (array $schedules): array {
+    $schedules['ida_quarter_hour'] = ['interval' => 15 * MINUTE_IN_SECONDS, 'display' => 'Toutes les 15 minutes'];
+    return $schedules;
+});
+
+add_action('init', static function (): void {
+    if (!wp_next_scheduled('ida_email_retry_cron')) {
+        wp_schedule_event(time() + 5 * MINUTE_IN_SECONDS, 'ida_quarter_hour', 'ida_email_retry_cron');
+    }
+});
+
+add_action('ida_email_retry_cron', 'ida_email_retry_run');
+
+/** Rejoue les emails échoués éligibles. Retourne le nombre de renvois tentés. */
+function ida_email_retry_run(): int
+{
+    global $wpdb;
+    $max   = function_exists('idc_automation_get') ? max(0, idc_automation_get('email_retry_max')) : 3;
+    $base  = function_exists('idc_automation_get') ? max(1, idc_automation_get('email_retry_minutes')) : 15;
+    if ($max === 0) {
+        return 0; // retry désactivé dans les réglages
+    }
+
+    $rows = $wpdb->get_results(
+        "SELECT id, recipient_email, subject, failed_body, failed_headers, attempts, message_type, created_at
+         FROM " . ida_email_logs_table() . "
+         WHERE status = 'failed' AND resolved_at IS NULL AND failed_body <> ''
+         ORDER BY id ASC LIMIT 20",
+        ARRAY_A
+    );
+    $n = 0;
+    foreach ($rows as $row) {
+        $attempts = (int) $row['attempts'];
+        if ($attempts > $max) {
+            continue;
+        }
+        // Backoff : prochaine tentative à created_at + base × 4^(attempts-1) minutes.
+        $due = strtotime($row['created_at']) + $base * (4 ** ($attempts - 1)) * MINUTE_IN_SECONDS;
+        if (current_time('timestamp') < $due) {
+            continue;
+        }
+
+        $wpdb->update(ida_email_logs_table(), ['attempts' => $attempts + 1], ['id' => (int) $row['id']]);
+
+        $GLOBALS['ida_retry_of'] = (int) $row['id'];
+        $headers = array_filter(array_map('trim', explode("\n", (string) $row['failed_headers'])));
+        $ok = wp_mail($row['recipient_email'], $row['subject'], (string) $row['failed_body'], $headers);
+        unset($GLOBALS['ida_retry_of']);
+        $n++;
+
+        if ($ok) {
+            $wpdb->update(ida_email_logs_table(), ['resolved_at' => current_time('mysql')], ['id' => (int) $row['id']]);
+        } elseif ($attempts + 1 > $max && function_exists('idc_notify')) {
+            // Échec définitif : notification interne des administrateurs.
+            foreach (get_users(['role' => 'administrator', 'fields' => 'ID']) as $admin_id) {
+                idc_notify((int) $admin_id, 'email_failed', 'Email définitivement en échec',
+                    'Envoi impossible après ' . ($attempts + 1) . ' tentatives : « ' . $row['subject'] . ' » → ' . $row['recipient_email']);
+            }
+        }
+        if (function_exists('idc_automation_log')) {
+            idc_automation_log('email_retry', 'email #' . $row['id'], $ok ? 'ok' : 'erreur',
+                ($ok ? 'renvoyé avec succès' : 'échec') . ' (tentative ' . ($attempts + 1) . '/' . ($max + 1) . ')');
+        }
+    }
+    return $n;
+}

@@ -202,32 +202,39 @@ async function renderBackups(el) {
   el.innerHTML = skeletonRows(4);
   const d = await api.get('/backups');
 
+  const CFG = window.IDA;
+  const dl = (file) => `${CFG.restRoot}/backups/download?file=${encodeURIComponent(file)}&_wpnonce=${encodeURIComponent(CFG.nonce)}`;
+
   el.innerHTML = `
     <div class="ida-page-head">
       <div>
         <h1 style="font-size:16px;">Sauvegardes</h1>
-        <p class="ida-page-head__sub">Dossier : <code>${esc(d.dir)}</code></p>
+        <p class="ida-page-head__sub">Dumps SQL stockés hors zone publique, téléchargeables uniquement via ce panneau (authentifié).</p>
       </div>
       <button class="ida-btn ida-btn--primary" data-backup>${icon('database', 15)} Sauvegarder la base maintenant</button>
     </div>
     ${d.backups.length ? `
       <div class="ida-table-wrap"><div class="ida-table-scroll">
         <table class="ida-table">
-          <thead><tr><th>Nom</th><th>Date</th><th>Taille</th></tr></thead>
+          <thead><tr><th>Nom</th><th>Date</th><th>Taille</th><th></th></tr></thead>
           <tbody>
             ${d.backups.map((b) => `
               <tr style="cursor:default;">
                 <td class="cell-main">${esc(b.name)}</td>
                 <td>${esc(b.date)}</td>
                 <td>${esc(b.size)}</td>
+                <td style="width:170px;white-space:nowrap;text-align:right;">
+                  ${b.file ? `<a class="ida-btn ida-btn--ghost" href="${esc(dl(b.file))}">${icon('database', 14)} Télécharger</a>` : ''}
+                  <button class="ida-icon-btn" data-del="${esc(b.name)}" title="Supprimer" aria-label="Supprimer">${icon('trash', 15)}</button>
+                </td>
               </tr>`).join('')}
           </tbody>
         </table>
       </div></div>`
     : '<div class="ida-card ida-card--pad">Aucune sauvegarde pour le moment.</div>'}
     <p class="ida-card__sub" style="margin-top:10px;">
-      La sauvegarde intégrée exporte la base de données en SQL. Pour une sauvegarde
-      complète des fichiers, voir <code>backups/…/RESTAURATION.md</code>.
+      La sauvegarde intégrée exporte la base de données en SQL. La restauration n'est
+      pas automatisée (opération sensible) : réimporter le dump via phpMyAdmin ou la CLI.
     </p>`;
 
   el.querySelector('[data-backup]').addEventListener('click', async (e) => {
@@ -244,4 +251,15 @@ async function renderBackups(el) {
       btn.innerHTML = `${icon('database', 15)} Sauvegarder la base maintenant`;
     }
   });
+
+  el.querySelectorAll('[data-del]').forEach((btn) => btn.addEventListener('click', async () => {
+    if (!confirm('Supprimer définitivement cette sauvegarde ?')) return;
+    try {
+      await api.del(`/backups?file=${encodeURIComponent(btn.dataset.del)}`);
+      toast('Sauvegarde supprimée');
+      renderBackups(el);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }));
 }

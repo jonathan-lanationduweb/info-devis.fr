@@ -11,9 +11,10 @@ if (is_user_logged_in()) {
 }
 
 $idv_is_artisan = ($_GET['type'] ?? '') === 'artisan';
-$idv_img = $idv_is_artisan
-    ? 'https://lh3.googleusercontent.com/aida-public/AB6AXuCbLjkg6ihj9IH4Vg_69GkFwwmJ7TypQJ01_Y0KhShUUxawNASRHKHdeSvuEC1XX4HTT3oXBbP5CL0FH7RtTY_IE58gcW7h2RtygrCveAbgSXT9E9OSRpelY-nfJ-NfROtRP3QsLTs24WPLLvcp9wk8csDVnUk0fZcqnT5BjHGR661Z6p1U5tZCDkiDhURoMkogIc0l1b1vXr7UOBN0Y-eUkwWH5JjMBbDIdR3b8feGpximEdfbbPJrko7TfUXNakEZBjji6kQZ15o'
-    : 'https://lh3.googleusercontent.com/aida-public/AB6AXuDGDLFS-KopX5I9o8_uXVdEAwwTRkLMmUSdtSIzk-LTkr0957LgIZoGWowskcUPzEOIPmchoW7d1UP95O44EwtfuIAiqOXOJuNqjh8XPjzGtZBW7Hci-M7nFrb69srkGNnBHYzF0JK4fTmgEUz_1aKno7p1e2MVnRmpvDtSsy0GL5wgWxzH_aiKSQ4nPUkVQjNpiUXahehENoL8lIfk_8_Wj8jtn79M9U3J3M3Q0j0bUh5z8-Z0nF158sOGzSNbWoH7CPjEd5F9Vp0';
+// Visuels rapatriés en local (les images googleusercontent d'origine étaient des
+// exports d'outil de maquette, de licence/pérennité incertaines — remplacées par
+// des assets locaux du thème).
+$idv_img = IDV_THEME_URI . ($idv_is_artisan ? '/assets/images/artisan.png' : '/assets/images/metier.png');
 
 get_header();
 ?>

@@ -85,6 +85,10 @@ $idv_cat_img = static function ($term, string $fallback) use ($idv_images): stri
     return $meta ?: ($idv_images[$term->slug] ?? $fallback);
 };
 
+// Grille « Nos expertises » : ne montrer que les métiers visibles sur l'accueil.
+if (function_exists('idc_metier_visible')) {
+    $idv_terms = array_values(array_filter($idv_terms, static fn($t) => idc_metier_visible((int) $t->term_id, 'accueil')));
+}
 $idv_first  = $idv_terms[0] ?? null;
 $idv_second = $idv_terms[1] ?? null;
 $idv_rest   = array_slice($idv_terms, 2, 3);
@@ -206,7 +210,7 @@ $idv_projets = get_posts([
       <?php if ($idv_first) : ?>
         <a href="<?php echo esc_url($idv_cat_url($idv_first->slug)); ?>"
           class="md:col-span-8 group relative overflow-hidden rounded-xl bg-surface-container-low aspect-[16/9] md:aspect-auto md:h-[500px]">
-          <img src="<?php echo esc_url($idv_cat_img($idv_first, 'https://images.unsplash.com/photo-1590856029826-c7a73142bbf1?w=800&q=80')); ?>"
+          <img src="<?php echo esc_url($idv_cat_img($idv_first, IDV_THEME_URI . '/assets/images/metier.png')); ?>"
             alt="<?php echo esc_attr($idv_first->name); ?>"
             class="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105">
           <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
@@ -229,7 +233,7 @@ $idv_projets = get_posts([
       <?php if ($idv_second) : ?>
         <a href="<?php echo esc_url($idv_cat_url($idv_second->slug)); ?>"
           class="md:col-span-4 group relative overflow-hidden rounded-xl bg-surface-container-low h-[500px]">
-          <img src="<?php echo esc_url($idv_cat_img($idv_second, 'https://images.unsplash.com/photo-1504148455328-c376907d081c?w=800&q=80')); ?>"
+          <img src="<?php echo esc_url($idv_cat_img($idv_second, IDV_THEME_URI . '/assets/images/metier.png')); ?>"
             alt="<?php echo esc_attr($idv_second->name); ?>"
             class="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-105">
           <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent"></div>
@@ -252,7 +256,7 @@ $idv_projets = get_posts([
       <?php foreach ($idv_rest as $idv_cat) : ?>
         <a href="<?php echo esc_url($idv_cat_url($idv_cat->slug)); ?>"
           class="md:col-span-4 group relative overflow-hidden rounded-xl bg-surface-container-low aspect-square">
-          <img src="<?php echo esc_url($idv_cat_img($idv_cat, 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=800&q=80')); ?>"
+          <img src="<?php echo esc_url($idv_cat_img($idv_cat, IDV_THEME_URI . '/assets/images/metier.png')); ?>"
             alt="<?php echo esc_attr($idv_cat->name); ?>"
             class="absolute inset-0 w-full h-full object-cover transition-all duration-700 group-hover:scale-105">
           <div class="absolute inset-0 bg-black/40 group-hover:bg-black/20 transition-colors duration-500"></div>
@@ -270,6 +274,9 @@ $idv_projets = get_posts([
   </div>
 </section>
 <?php endif; ?>
+
+<?php // ── Carousel métiers (composition des métiers réels, piloté par l'admin) ──
+get_template_part('template-parts/home-carousel'); ?>
 
 <?php if (!empty($idv_etapes['visible'])) : ?>
 <!-- ── Comment ça marche ── -->

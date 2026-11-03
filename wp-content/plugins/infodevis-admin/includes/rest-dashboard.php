@@ -130,13 +130,73 @@ function ida_rest_dashboard(): array
         ],
         'stats'    => $stats,
         'chart'    => ['title' => 'Demandes de devis — 6 derniers mois', 'data' => $chart],
-        'todo'     => [
-            ['label' => 'demandes en attente', 'count' => $badges['demandes'], 'link' => '#/demandes?statut=pending', 'icon' => 'file-text'],
-            ['label' => 'artisans à vérifier', 'count' => $badges['artisans'], 'link' => '#/artisans/verifications', 'icon' => 'shield-check'],
-            ['label' => 'avis à modérer', 'count' => $badges['avis'], 'link' => '#/avis?statut=pending', 'icon' => 'star'],
-        ],
+        'todo'     => ida_dashboard_exceptions($badges),
         'activity' => $activity,
         'health'   => $health,
+    ];
+}
+
+/**
+ * Bloc « À traiter » : uniquement les EXCEPTIONS que le système ne peut pas
+ * résoudre seul. Le fonctionnement normal (activation d'abonnement, relances,
+ * rappels, publication d'artisans vérifiés et d'avis contrôlés) est automatisé
+ * et n'apparaît pas ici.
+ */
+function ida_dashboard_exceptions(array $badges): array
+{
+    global $wpdb;
+
+    // Demandes qu'aucun artisan ne peut prendre (métier/zone non couvert).
+    $no_match = (int) $wpdb->get_var(
+        "SELECT COUNT(*) FROM {$wpdb->posts} p
+         JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = '_idc_no_match' AND m.meta_value = '1'
+         JOIN {$wpdb->postmeta} s ON s.post_id = p.ID AND s.meta_key = '_idc_status' AND s.meta_value = 'pending'
+         WHERE p.post_type = 'demande_devis' AND p.post_status = 'publish'"
+    );
+
+    // Emails définitivement en échec (retentés sans succès, non résolus).
+    $emails_ko = 0;
+    if (function_exists('ida_email_logs_table')) {
+        $max = function_exists('idc_automation_get') ? max(0, idc_automation_get('email_retry_max')) : 3;
+        $emails_ko = (int) $wpdb->get_var($wpdb->prepare(
+            'SELECT COUNT(*) FROM ' . ida_email_logs_table() .
+            " WHERE status = 'failed' AND resolved_at IS NULL AND attempts > %d",
+            $max
+        ));
+    }
+
+    // Événements Stripe en erreur sur les dernières 24 h (webhook, sync…).
+    $stripe_ko = 0;
+    $seuil = strtotime('-24 hours', current_time('timestamp'));
+    foreach ((array) get_option('idc_stripe_event_log', []) as $ev) {
+        if (($ev['result'] ?? '') === 'erreur' && strtotime($ev['date'] ?? '') >= $seuil) {
+            $stripe_ko++;
+        }
+    }
+
+    // Avis signalés (litige : toujours un humain).
+    $reported = (int) $wpdb->get_var(
+        "SELECT COUNT(*) FROM {$wpdb->posts} p
+         JOIN {$wpdb->postmeta} m ON m.post_id = p.ID AND m.meta_key = '_idc_status' AND m.meta_value = 'reported'
+         WHERE p.post_type = 'avis' AND p.post_status = 'publish'"
+    );
+
+    // Tâches d'automatisation dont la dernière exécution a échoué.
+    $tasks_ko = 0;
+    foreach ((array) get_option('idc_automation_runs', []) as $run) {
+        if (($run['result'] ?? '') === 'erreur') {
+            $tasks_ko++;
+        }
+    }
+
+    return [
+        ['label' => 'demandes sans artisan disponible', 'count' => $no_match, 'link' => '#/demandes?statut=pending', 'icon' => 'alert-triangle'],
+        ['label' => 'artisans à vérifier (SIRET non concluant)', 'count' => $badges['artisans'], 'link' => '#/artisans/verifications', 'icon' => 'shield-check'],
+        ['label' => 'avis en modération manuelle', 'count' => $badges['avis'], 'link' => '#/avis?statut=pending', 'icon' => 'star'],
+        ['label' => 'avis signalés', 'count' => $reported, 'link' => '#/avis?statut=reported', 'icon' => 'flag'],
+        ['label' => 'emails définitivement en échec', 'count' => $emails_ko, 'link' => '#/emails', 'icon' => 'mail'],
+        ['label' => 'erreurs Stripe (24 h)', 'count' => $stripe_ko, 'link' => '#/paiements', 'icon' => 'credit-card'],
+        ['label' => 'automatisations en erreur', 'count' => $tasks_ko, 'link' => '#/automatisations', 'icon' => 'zap'],
     ];
 }
 

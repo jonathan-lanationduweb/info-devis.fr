@@ -12,11 +12,17 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Fiches artisans correspondant à une demande de devis.
+ * Fiches artisans correspondant à une demande de devis, classées puis
+ * plafonnées (règle métier du 31/08/2026 : au plus 5 artisans notifiés).
  *
+ * Classement : plan d'abonnement (gold > silver/pro/illimite > gratuit),
+ * puis note moyenne, puis nombre d'avis. À critères égaux, ordre stable.
+ *
+ * @param int|null $limit null = plafond configuré (Réglages → Automatisations),
+ *                        0 = sans plafond (metabox admin, diagnostics).
  * @return int[] IDs de posts artisan.
  */
-function idc_match_artisans(int $demande_id): array
+function idc_match_artisans(int $demande_id, ?int $limit = null): array
 {
     $terms = wp_get_object_terms($demande_id, 'metier', ['fields' => 'ids']);
     if (is_wp_error($terms) || !$terms) {
@@ -32,19 +38,32 @@ function idc_match_artisans(int $demande_id): array
         'tax_query'      => [['taxonomy' => 'metier', 'field' => 'term_id', 'terms' => $terms]],
     ]);
 
-    if (!$dept) {
-        return $artisans;
-    }
-
     $matched = [];
     foreach ($artisans as $artisan_id) {
         $artisan_cp = (string) get_post_meta($artisan_id, '_idc_code_postal', true);
         // Artisan sans code postal : inclus par défaut (profil incomplet).
-        if ($artisan_cp === '' || substr($artisan_cp, 0, 2) === $dept) {
+        if (!$dept || $artisan_cp === '' || substr($artisan_cp, 0, 2) === $dept) {
             $matched[] = (int) $artisan_id;
         }
     }
-    return $matched;
+
+    usort($matched, static function (int $a, int $b): int {
+        $rang = static function (int $id): array {
+            $plan  = (string) get_post_meta($id, '_idc_plan', true);
+            $poids = ['gold' => 3, 'illimite' => 3, 'pro' => 2, 'silver' => 2, 'starter' => 1][$plan] ?? 0;
+            return [
+                $poids,
+                (float) get_post_meta($id, '_idc_rating_avg', true),
+                (int) get_post_meta($id, '_idc_rating_count', true),
+            ];
+        };
+        return $rang($b) <=> $rang($a);
+    });
+
+    if ($limit === null && function_exists('idc_automation_get')) {
+        $limit = idc_automation_get('matching_max');
+    }
+    return ($limit !== null && $limit > 0) ? array_slice($matched, 0, $limit) : $matched;
 }
 
 /**
@@ -83,10 +102,16 @@ function idc_get_demandes_for_artisan(int $user_id): array
         'meta_query'     => [['key' => '_idc_status', 'value' => ['pending', 'sent'], 'compare' => 'IN']],
     ]);
 
-    if (!$dept) {
-        return $demandes;
-    }
-    return array_values(array_filter($demandes, static function (WP_Post $demande) use ($dept): bool {
+    return array_values(array_filter($demandes, static function (WP_Post $demande) use ($dept, $artisan_id): bool {
+        // Demande déjà dispatchée : visible uniquement par les artisans
+        // réellement notifiés (plafond de matching, équité entre artisans).
+        $notifies = array_map('intval', (array) get_post_meta($demande->ID, '_idc_artisans_notifies', true));
+        if ($notifies && !in_array($artisan_id, $notifies, true)) {
+            return false;
+        }
+        if (!$dept) {
+            return true;
+        }
         $cp = (string) get_post_meta($demande->ID, '_idc_code_postal', true);
         return $cp === '' || substr($cp, 0, 2) === $dept;
     }));
@@ -100,11 +125,14 @@ add_action('add_meta_boxes', static function (): void {
         'idc_matching',
         'Artisans correspondants',
         static function (WP_Post $post): void {
-            $matched = idc_match_artisans($post->ID);
+            $matched = idc_match_artisans($post->ID, 0); // sans plafond : vue de diagnostic
             if (!$matched) {
                 echo '<p>Aucun artisan ne correspond (catégorie + département).</p>';
                 return;
             }
+            $cap = function_exists('idc_automation_get') ? idc_automation_get('matching_max') : 5;
+            echo '<p style="margin:0 0 6px;color:#6b7280;">Classés par plan puis note — les '
+                . (int) $cap . ' premiers sont notifiés.</p>';
             echo '<ul style="margin:0;">';
             foreach ($matched as $artisan_id) {
                 $ville = get_post_meta($artisan_id, '_idc_ville', true);

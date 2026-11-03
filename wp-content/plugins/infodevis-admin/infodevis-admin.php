@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('IDA_VERSION', '1.1.0');
+define('IDA_VERSION', '1.3.0');
 define('IDA_PATH', plugin_dir_path(__FILE__));
 define('IDA_URL', plugin_dir_url(__FILE__));
 define('IDA_APP_SLUG', 'infodevis-admin'); // URL : /infodevis-admin/
@@ -52,4 +52,5 @@ require_once IDA_PATH . 'includes/rest-dashboard.php';
 require_once IDA_PATH . 'includes/rest-settings.php';
 require_once IDA_PATH . 'includes/email-logs.php';
 require_once IDA_PATH . 'includes/rest-emails.php';
+require_once IDA_PATH . 'includes/rest-automations.php';
 require_once IDA_PATH . 'includes/wp-admin-integration.php';

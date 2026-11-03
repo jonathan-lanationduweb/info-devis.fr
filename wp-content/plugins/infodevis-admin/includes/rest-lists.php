@@ -24,7 +24,13 @@ function ida_rest_list(WP_REST_Request $req)
 
     $page     = max(1, (int) $req->get_param('page'));
     $per_page = min(100, max(1, (int) ($req->get_param('per_page') ?: 20)));
-    $status   = (string) ($req->get_param('status') ?: 'any');
+
+    // Whitelist stricte des statuts : aucune valeur arbitraire injectée dans WP_Query.
+    $allowed_status = ['publish', 'draft', 'pending', 'future', 'private', 'trash'];
+    $status = (string) ($req->get_param('status') ?: 'any');
+    if ($status !== 'any' && !in_array($status, $allowed_status, true)) {
+        $status = 'any';
+    }
 
     $args = [
         'post_type'      => $post_type,
@@ -265,7 +271,9 @@ function ida_list_clients(WP_REST_Request $req): array
 function ida_rest_client_get(WP_REST_Request $req)
 {
     $u = get_userdata((int) $req['id']);
-    if (!$u) {
+    // Route dédiée aux clients : on refuse de renvoyer par ID un compte qui
+    // n'est pas un client (admin, artisan, gestionnaire) — pas de lecture de PII hors périmètre.
+    if (!$u || !in_array('client', (array) $u->roles, true)) {
         return ida_error('Client introuvable', 404);
     }
     $demandes = get_posts([

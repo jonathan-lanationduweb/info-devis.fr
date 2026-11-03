@@ -38,6 +38,13 @@ function ida_format_metier(WP_Term $t): array
         'meta_description' => (string) get_term_meta($t->term_id, '_idc_meta_description', true),
         'order'       => (string) get_term_meta($t->term_id, '_idc_order', true),
         'hidden'      => get_term_meta($t->term_id, '_idc_hidden', true) === '1',
+        // Visibilité par zone (site/annuaire/devis/accueil/carousel/filtres).
+        'visibility'  => function_exists('idc_metier_visibility') ? idc_metier_visibility((int) $t->term_id) : [],
+        // Apparence sur l'accueil (overrides ; vide = hérité du métier).
+        'home_image'    => (string) get_term_meta($t->term_id, '_idc_home_image', true),
+        'home_accroche' => (string) get_term_meta($t->term_id, '_idc_home_accroche', true),
+        'home_texte'    => (string) get_term_meta($t->term_id, '_idc_home_texte', true),
+        'home_icon'     => (string) get_term_meta($t->term_id, '_idc_home_icon', true),
         'artisans'    => count($artisans),
         'guides'      => count($guides),
         'view'        => get_term_link($t),
@@ -99,13 +106,84 @@ function ida_rest_metier_save(WP_REST_Request $req)
     }
     foreach (['image', 'icon', 'prix_min', 'prix_max', 'meta_title', 'meta_description'] as $key) {
         if (array_key_exists($key, $body)) {
-            update_term_meta($term->term_id, '_idc_' . $key, sanitize_text_field((string) $body[$key]));
+            $val = in_array($key, ['image'], true) ? esc_url_raw((string) $body[$key]) : sanitize_text_field((string) $body[$key]);
+            update_term_meta($term->term_id, '_idc_' . $key, $val);
         }
     }
     if (array_key_exists('hidden', $body)) {
         update_term_meta($term->term_id, '_idc_hidden', $body['hidden'] ? '1' : '0');
     }
+    // Overrides d'apparence sur l'accueil (vides = héritage automatique).
+    foreach (['home_image', 'home_accroche', 'home_texte', 'home_icon'] as $key) {
+        if (array_key_exists($key, $body)) {
+            $val = $key === 'home_image' ? esc_url_raw((string) $body[$key]) : sanitize_text_field((string) $body[$key]);
+            update_term_meta($term->term_id, '_idc_' . $key, $val);
+        }
+    }
+    // Visibilité par zone.
+    if (isset($body['visibility']) && is_array($body['visibility']) && function_exists('idc_metier_zones')) {
+        foreach (array_keys(idc_metier_zones()) as $zone) {
+            if (array_key_exists($zone, $body['visibility'])) {
+                update_term_meta($term->term_id, '_idc_vis_' . $zone, !empty($body['visibility'][$zone]) ? '1' : '0');
+            }
+        }
+    }
     return ['ok' => true, 'row' => ida_format_metier(get_term($term->term_id, 'metier'))];
+}
+
+/* ── Carousel métiers de l'accueil (composition des métiers réels) ─────── */
+
+/** GET /home/carousel — réglages + sélection + tous les métiers disponibles. */
+function ida_rest_home_carousel_get(): array
+{
+    $settings = function_exists('idc_carousel_settings') ? idc_carousel_settings() : [];
+    $terms = get_terms(['taxonomy' => 'metier', 'hide_empty' => false, 'parent' => 0]);
+    $available = is_wp_error($terms) ? [] : array_map(static fn($t) => [
+        'slug' => $t->slug,
+        'name' => ida_text($t->name),
+        'carousel_visible' => function_exists('idc_metier_visible') ? idc_metier_visible((int) $t->term_id, 'carousel') : true,
+    ], $terms);
+    return [
+        'settings'  => $settings,
+        'defaults'  => function_exists('idc_carousel_defaults') ? idc_carousel_defaults() : [],
+        'available' => $available,
+    ];
+}
+
+/** POST /home/carousel — enregistre les réglages (validés contre les défauts). */
+function ida_rest_home_carousel_save(WP_REST_Request $req)
+{
+    if (!function_exists('idc_carousel_defaults')) {
+        return ida_error('Module carousel indisponible', 500);
+    }
+    $defaults = idc_carousel_defaults();
+    $body = (array) $req->get_json_params();
+    $clean = [];
+    foreach ($defaults as $key => $def) {
+        if (!array_key_exists($key, $body)) {
+            continue;
+        }
+        if ($key === 'metiers') {
+            // Sélection = slugs de métiers réels, dédupliqués, existants.
+            $slugs = array_values(array_unique(array_filter(array_map('sanitize_title', (array) $body['metiers']))));
+            $clean['metiers'] = array_values(array_filter($slugs, static fn($s) => (bool) get_term_by('slug', $s, 'metier')));
+        } elseif (is_int($def)) {
+            $clean[$key] = max(0, min(20000, (int) $body[$key]));
+        } elseif (in_array($key, ['cta_url'], true)) {
+            $clean[$key] = esc_url_raw((string) $body[$key]);
+        } else {
+            $clean[$key] = sanitize_text_field((string) $body[$key]);
+        }
+    }
+    // Mode aperçu : ne rien enregistrer, déposer un transient lu par l'endpoint
+    // d'aperçu (?idc_admin_preview=carousel) → prévisualisation avant sauvegarde.
+    if ($req->get_param('preview')) {
+        set_transient('idc_carousel_preview_' . get_current_user_id(), $clean, 300);
+        return ['ok' => true, 'preview' => true];
+    }
+    update_option('idc_home_carousel', array_merge((array) get_option('idc_home_carousel', []), $clean), false);
+    delete_transient('idc_carousel_preview_' . get_current_user_id());
+    return ['ok' => true, 'settings' => idc_carousel_settings()];
 }
 
 function ida_rest_metiers_reorder(WP_REST_Request $req)
@@ -119,7 +197,23 @@ function ida_rest_metiers_reorder(WP_REST_Request $req)
 
 function ida_rest_metier_delete(WP_REST_Request $req)
 {
-    $result = wp_delete_term((int) $req['id'], 'metier');
+    $tid = (int) $req['id'];
+    // Sécurité (section 15) : ne jamais supprimer brutalement un métier utilisé.
+    $used = [];
+    foreach (['artisan' => 'artisans', 'demande_devis' => 'demandes', 'guide' => 'guides', 'realisation' => 'réalisations'] as $pt => $label) {
+        $n = count(get_posts([
+            'post_type' => $pt, 'post_status' => 'any', 'fields' => 'ids', 'posts_per_page' => 1,
+            'tax_query' => [['taxonomy' => 'metier', 'field' => 'term_id', 'terms' => $tid]],
+        ]));
+        if ($n) { $used[] = $label; }
+    }
+    if ($used) {
+        return ida_error(
+            'Métier utilisé par : ' . implode(', ', $used) . '. Suppression bloquée — désactivez-le plutôt (visibilité) pour le retirer sans casser les liens.',
+            409
+        );
+    }
+    $result = wp_delete_term($tid, 'metier');
     return is_wp_error($result) ? $result : ['ok' => true];
 }
 
@@ -388,9 +482,27 @@ function ida_rest_seo(): array
 /*  Paiements                                                              */
 /* ---------------------------------------------------------------------- */
 
+/** POST /payments/sync — synchronisation Stripe → WordPress à la demande. */
+function ida_rest_payments_sync()
+{
+    if (!function_exists('idc_stripe_sync_all')) {
+        return ida_error('Synchronisation indisponible (info-devis-core)', 500);
+    }
+    $resultats = idc_stripe_sync_all();
+    $lignes = [];
+    foreach ($resultats as $uid => $res) {
+        $u = get_userdata($uid);
+        $lignes[] = ['user' => $u ? $u->display_name : ('#' . $uid), 'resultat' => $res];
+    }
+    return ['ok' => true, 'synchronises' => count($lignes), 'details' => $lignes, 'date' => current_time('d/m/Y H:i')];
+}
+
 function ida_rest_payments(): array
 {
     $stripe_on = function_exists('idc_stripe_ready') && idc_stripe_ready();
+    // Segment de dashboard Stripe selon le mode réel (LIVE = pas de /test/).
+    $is_test = $stripe_on && str_starts_with((string) (defined('IDC_STRIPE_SECRET') ? IDC_STRIPE_SECRET : ''), 'sk_test_');
+    $dash_seg = $is_test ? 'test/' : '';
 
     $artisans = get_posts(['post_type' => 'artisan', 'post_status' => ['publish', 'pending', 'draft'], 'posts_per_page' => 200]);
     $rows = [];
@@ -409,7 +521,8 @@ function ida_rest_payments(): array
             'plan'    => $plan,
             'subscription' => $sub_id,
             'customer'     => $cus_id,
-            'stripe_url'   => $cus_id ? 'https://dashboard.stripe.com/customers/' . $cus_id : '',
+            'stripe_status' => $user_id ? (string) get_user_meta($user_id, '_idc_stripe_status', true) : '',
+            'stripe_url'   => $cus_id ? 'https://dashboard.stripe.com/' . $dash_seg . 'customers/' . $cus_id : '',
             'email'   => $user_id && ($u = get_userdata($user_id)) ? $u->user_email : '',
         ];
     }
@@ -422,6 +535,8 @@ function ida_rest_payments(): array
         'total'      => count($rows),
         'rows'       => $rows,
         'events'     => count((array) get_option('idc_stripe_events', [])),
+        'event_log'  => array_reverse(array_slice((array) get_option('idc_stripe_event_log', []), -30)),
+        'last_sync'  => (string) get_option('idc_stripe_last_sync', ''),
         'dashboard'  => 'https://dashboard.stripe.com/',
     ];
 }
@@ -465,8 +580,23 @@ function ida_rest_rdv_calendar(WP_REST_Request $req): array
 
 function ida_backups_dir(): string
 {
-    $dir = trailingslashit(ABSPATH) . 'backups';
+    // Hors zone publiquement devinable : sous-dossier au nom dérivé d'un sel
+    // du site (non listable, non devinable). En production, définir la constante
+    // IDC_BACKUPS_DIR dans wp-config.php pour placer les dumps HORS du web-root.
+    if (defined('IDC_BACKUPS_DIR') && IDC_BACKUPS_DIR) {
+        $dir = rtrim((string) IDC_BACKUPS_DIR, '/\\');
+    } else {
+        $up    = wp_upload_dir();
+        $token = substr(hash_hmac('sha256', 'idc-backups', wp_salt('auth')), 0, 16);
+        $dir   = trailingslashit($up['basedir']) . 'idc-private-' . $token;
+    }
     ida_backups_protect($dir);
+
+    // Migration : verrouille aussi l'ancien emplacement web-root si présent.
+    $legacy = trailingslashit(ABSPATH) . 'backups';
+    if (is_dir($legacy)) {
+        ida_backups_protect($legacy);
+    }
     return $dir;
 }
 
@@ -503,10 +633,18 @@ function ida_rest_backups(): array
     $items = [];
     if (is_dir($dir)) {
         foreach (scandir($dir, SCANDIR_SORT_DESCENDING) ?: [] as $entry) {
-            if ($entry === '.' || $entry === '..') {
+            // On ignore les fichiers de protection : seules les vraies sauvegardes
+            // (dossiers auto-… ou fichiers .sql) sont listées.
+            if (in_array($entry, ['.', '..', '.htaccess', 'index.php'], true)) {
                 continue;
             }
             $path = $dir . '/' . $entry;
+            if (is_dir($path) && strncmp($entry, 'auto-', 5) !== 0) {
+                continue;
+            }
+            if (!is_dir($path) && strtolower(pathinfo($entry, PATHINFO_EXTENSION)) !== 'sql') {
+                continue;
+            }
             $size = 0;
             if (is_dir($path)) {
                 foreach (glob($path . '/*') ?: [] as $f) {
@@ -515,14 +653,82 @@ function ida_rest_backups(): array
             } else {
                 $size = (int) @filesize($path);
             }
+            // Chemin relatif du dump .sql (pour le téléchargement authentifié).
+            $sql_rel = '';
+            if (is_dir($path)) {
+                $sqls = glob($path . '/*.sql') ?: [];
+                if ($sqls) {
+                    $sql_rel = $entry . '/' . basename($sqls[0]);
+                }
+            } elseif (strtolower(pathinfo($entry, PATHINFO_EXTENSION)) === 'sql') {
+                $sql_rel = $entry;
+            }
             $items[] = [
                 'name' => $entry,
                 'date' => date_i18n('d/m/Y H:i', (int) @filemtime($path)),
                 'size' => size_format($size),
+                'file' => $sql_rel, // à passer à /backups/download
             ];
         }
     }
-    return ['backups' => $items, 'dir' => $dir];
+    // On ne renvoie PAS le chemin absolu du dossier (information sensible).
+    return ['backups' => $items];
+}
+
+/**
+ * GET /backups/download?file=<relatif>&_wpnonce=... — téléchargement authentifié.
+ * Capability idc_manage (permission_callback) + nonce REST (via _wpnonce accepté
+ * par WP pour l'auth cookie). Nom de fichier strictement contrôlé, confiné au
+ * dossier des sauvegardes (anti path traversal), extension .sql uniquement.
+ */
+function ida_rest_backup_download(WP_REST_Request $req)
+{
+    $rel = str_replace('\\', '/', (string) $req->get_param('file'));
+    if ($rel === '' || strpos($rel, '..') !== false || strpos($rel, "\0") !== false || $rel[0] === '/') {
+        return ida_error('Nom de fichier invalide', 400);
+    }
+    $base = ida_backups_dir();
+    $real = realpath($base . '/' . $rel);
+    $realBase = realpath($base);
+    if (!$real || !$realBase || strpos($real, $realBase . DIRECTORY_SEPARATOR) !== 0 || !is_file($real)) {
+        return ida_error('Sauvegarde introuvable', 404);
+    }
+    if (strtolower(pathinfo($real, PATHINFO_EXTENSION)) !== 'sql') {
+        return ida_error('Type de fichier non autorisé', 400);
+    }
+
+    nocache_headers();
+    header('Content-Type: application/sql; charset=utf-8');
+    header('Content-Disposition: attachment; filename="' . basename($real) . '"');
+    header('Content-Length: ' . filesize($real));
+    header('X-Content-Type-Options: nosniff');
+    readfile($real);
+    exit;
+}
+
+/** DELETE /backups?file=<relatif> — suppression sécurisée d'une sauvegarde. */
+function ida_rest_backup_delete(WP_REST_Request $req)
+{
+    $rel = str_replace('\\', '/', (string) $req->get_param('file'));
+    if ($rel === '' || strpos($rel, '..') !== false || strpos($rel, "\0") !== false || $rel[0] === '/') {
+        return ida_error('Nom invalide', 400);
+    }
+    $base     = ida_backups_dir();
+    $realBase = realpath($base);
+    // On supprime le dossier de sauvegarde (auto-…) ou le fichier .sql, confiné à la base.
+    $target   = realpath($base . '/' . $rel);
+    if (!$target || !$realBase || strpos($target, $realBase . DIRECTORY_SEPARATOR) !== 0) {
+        return ida_error('Sauvegarde introuvable', 404);
+    }
+    if (is_dir($target)) {
+        foreach (glob($target . '/*') ?: [] as $f) {
+            @unlink($f);
+        }
+        @rmdir($target);
+    } else {
+        @unlink($target);
+    }
+    return ['ok' => true];
 }
 
 /** POST /backups — dump SQL natif PHP (base légère, pas de dépendance mysqldump). */
@@ -548,7 +754,10 @@ function ida_rest_backup_create()
         fwrite($fh, "DROP TABLE IF EXISTS `$table`;\n" . $create[1] . ";\n\n");
         $offset = 0;
         while (true) {
-            $rows = $wpdb->get_results("SELECT * FROM `$table` LIMIT 500 OFFSET $offset", ARRAY_A);
+            $rows = $wpdb->get_results(
+                $wpdb->prepare("SELECT * FROM `$table` LIMIT %d OFFSET %d", 500, (int) $offset),
+                ARRAY_A
+            );
             if (!$rows) {
                 break;
             }

@@ -1,0 +1,8 @@
+# Assets de l'app d'administration (SPA à modules ES).
+# Les imports ES (./views/*.js) ne portent pas de version : on force la
+# revalidation pour que toute mise à jour soit prise en compte (304 si inchangé).
+<IfModule mod_headers.c>
+  <FilesMatch "\.(js|css)$">
+    Header set Cache-Control "no-cache, must-revalidate"
+  </FilesMatch>
+</IfModule>

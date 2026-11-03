@@ -448,18 +448,40 @@ final class InfoDevisFront
             '{lien_admin}' => admin_url('post.php?post=' . $post_id . '&action=edit'),
         ];
 
-        idc_send_mail('devis_admin', get_option('admin_email'), $vars);
-        idc_send_mail('devis_client', $email, $vars);
+        idc_send_mail('devis_admin', get_option('admin_email'), $vars, ['type' => 'post', 'id' => $post_id]);
+        idc_send_mail('devis_client', $email, $vars, ['type' => 'post', 'id' => $post_id]);
 
+        $notifies = [];
         if (function_exists('idc_match_artisans')) {
+            // Liste déjà classée (plan puis note) et plafonnée par le réglage
+            // « artisans notifiés par demande » (Réglages → Automatisations).
             foreach (idc_match_artisans($post_id) as $artisan_post_id) {
                 $user_id = (int) get_post_meta($artisan_post_id, '_idc_user_id', true);
                 $user    = $user_id ? get_userdata($user_id) : false;
                 if ($user) {
-                    idc_send_mail('devis_artisan', $user->user_email, $vars);
+                    idc_send_mail('devis_artisan', $user->user_email, $vars, ['type' => 'post', 'id' => $post_id]);
                     do_action('idc_lead_new', $user_id, $metier, $ville);
+                    $notifies[] = (int) $artisan_post_id;
                 }
             }
+        }
+
+        if ($notifies) {
+            update_post_meta($post_id, '_idc_artisans_notifies', $notifies);
+            update_post_meta($post_id, '_idc_status', 'sent');
+        } else {
+            // Aucun artisan disponible : la demande ne doit JAMAIS rester
+            // bloquée en silence — alerte immédiate de l'administrateur.
+            update_post_meta($post_id, '_idc_no_match', '1');
+            idc_send_mail('demande_sans_artisan_admin', get_option('admin_email'), [
+                '{reference}'  => $reference,
+                '{ville}'      => $ville,
+                '{lien_admin}' => home_url('/infodevis-admin/#/demandes/' . $post_id),
+            ], ['type' => 'post', 'id' => $post_id]);
+        }
+        if (function_exists('idc_automation_log')) {
+            idc_automation_log('matching', $reference, $notifies ? 'ok' : 'erreur',
+                $notifies ? count($notifies) . ' artisan(s) notifié(s)' : 'aucun artisan ne correspond — admin alerté');
         }
     }
 
@@ -501,17 +523,14 @@ final class InfoDevisFront
             $fail('champs');
         }
 
-        $sent = wp_mail(
-            get_option('admin_email'),
-            '[InfoDevis Contact] ' . $subject . ' — ' . $first . ' ' . $last,
-            "Message reçu via le formulaire de contact :\n\nDe : $first $last <$email>\nSujet : $subject\n\n$message",
-            ['Reply-To: ' . $first . ' ' . $last . ' <' . $email . '>']
-        );
+        // Modèle du catalogue : journalisation + nouvelle tentative automatiques.
+        idc_send_mail('contact_admin', get_option('admin_email'), [
+            '{nom}'     => $first . ' ' . $last,
+            '{email}'   => $email,
+            '{sujet}'   => $subject,
+            '{message}' => $message,
+        ]);
         set_transient($key, 1, 2 * MINUTE_IN_SECONDS);
-
-        $log   = get_option('idc_email_log', []);
-        $log[] = ['date' => current_time('mysql'), 'template' => 'contact_admin', 'to' => get_option('admin_email'), 'status' => $sent ? 'envoye' : 'echec'];
-        update_option('idc_email_log', array_slice($log, -50), false);
 
         $fail('ok');
     }

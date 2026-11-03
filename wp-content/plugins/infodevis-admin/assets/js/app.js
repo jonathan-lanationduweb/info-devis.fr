@@ -8,6 +8,7 @@ import { openMenu, toast } from './ui.js';
 
 import { viewDashboard } from './views/dashboard.js';
 import { viewSite, viewHomeEditor } from './views/site.js';
+import { viewCarousel } from './views/carousel.js';
 import { viewList, viewEditor, viewMetiers } from './views/content.js';
 import { viewArtisans, viewArtisanEdit, viewAvis } from './views/artisans.js';
 import { viewClients, viewClientDetail, viewDemandes, viewDemandeDetail, viewRdv } from './views/crm.js';
@@ -15,46 +16,41 @@ import { viewPayments } from './views/payments.js';
 import { viewSeo } from './views/seo.js';
 import { viewSettings } from './views/settings.js';
 import { viewEmails } from './views/emails.js';
+import { viewAutomations } from './views/automations.js';
+import { viewContenus, viewApparence } from './views/hubs.js';
 
 const CFG = window.IDA;
 export const store = { badges: {}, enums: {}, metiers: [] };
 
 /* ── Navigation ─────────────────────────────────────────────────────────── */
 
+// Navigation simplifiée : 6 groupes courts. Toutes les routes techniques
+// restent disponibles (accessibles via les hubs), mais ne polluent plus la
+// barre latérale. Le groupe « Administration WordPress » reste replié en bas.
 const NAV = [
   { items: [{ label: 'Tableau de bord', icon: 'home', href: '#/dashboard' }] },
-  { section: 'Site', items: [
-    { label: 'Gestion du site', icon: 'panels-top-left', href: '#/site' },
+  { section: 'Mon site', items: [
     { label: 'Accueil', icon: 'layout-grid', href: '#/site/accueil' },
     { label: 'Métiers', icon: 'wrench', href: '#/metiers' },
-    { label: 'Pages', icon: 'file-text', href: '#/pages' },
+    { label: 'Pages & contenus', icon: 'file-text', href: '#/contenus' },
+    { label: 'Apparence du site', icon: 'panels-top-left', href: '#/apparence' },
   ]},
-  { section: 'Contenus', items: [
-    { label: 'Articles', icon: 'newspaper', href: '#/articles' },
-    { label: 'Guides', icon: 'book-open', href: '#/guides' },
-    { label: 'FAQ', icon: 'help-circle', href: '#/faq' },
-  ]},
-  { section: 'Artisans', items: [
-    { label: 'Artisans', icon: 'hard-hat', href: '#/artisans' },
-    { label: 'Vérifications', icon: 'shield-check', href: '#/artisans/verifications', badge: 'artisans' },
-    { label: 'Réalisations', icon: 'image', href: '#/realisations' },
+  { section: 'Activité', items: [
+    { label: 'Demandes', icon: 'file-text', href: '#/demandes', badge: 'demandes' },
+    { label: 'Artisans', icon: 'hard-hat', href: '#/artisans', badge: 'artisans' },
+    { label: 'Clients', icon: 'users', href: '#/clients' },
+    { label: 'Rendez-vous', icon: 'calendar', href: '#/rdv' },
     { label: 'Avis', icon: 'star', href: '#/avis', badge: 'avis' },
   ]},
-  { section: 'Clients', items: [
-    { label: 'Clients', icon: 'users', href: '#/clients' },
-    { label: 'Demandes', icon: 'file-text', href: '#/demandes', badge: 'demandes' },
-    { label: 'Rendez-vous', icon: 'calendar', href: '#/rdv' },
+  { section: 'Communication', items: [
+    { label: 'Emails', icon: 'mail', href: '#/emails' },
+    { label: 'Automatisations', icon: 'zap', href: '#/automatisations' },
   ]},
-  { section: 'Paiements', items: [
+  { section: 'Abonnements', items: [
     { label: 'Abonnements', icon: 'credit-card', href: '#/paiements' },
   ]},
-  { section: 'SEO', items: [
-    { label: 'Vue d\'ensemble', icon: 'trending-up', href: '#/seo' },
-  ]},
-  { section: 'Paramètres', items: [
+  { section: 'Réglages', items: [
     { label: 'Réglages', icon: 'settings', href: '#/parametres' },
-    { label: 'Emails', icon: 'mail', href: '#/parametres/emails' },
-    { label: 'Sauvegardes', icon: 'database', href: '#/parametres/sauvegardes' },
   ]},
 ];
 
@@ -64,8 +60,12 @@ const ROUTES = [
   ['/dashboard', viewDashboard],
   ['/site', viewSite],
   ['/site/accueil', viewHomeEditor],
+  ['/site/carousel', viewCarousel],
   ['/metiers', viewMetiers],
   ['/categories', viewMetiers],
+  ['/contenus', viewContenus],
+  ['/contenus/:tab', viewContenus],
+  ['/apparence', viewApparence],
 
   ['/pages', (el, p) => viewList(el, 'page', p)],
   ['/pages/:id', (el, p) => viewEditor(el, 'page', p)],
@@ -91,11 +91,14 @@ const ROUTES = [
   ['/rdv', viewRdv],
   ['/rdv/:id', viewRdv],
 
+  ['/automatisations', viewAutomations],
   ['/paiements', viewPayments],
   ['/paiements/:tab', viewPayments],
   ['/seo', viewSeo],
   ['/seo/:tab', viewSeo],
   ['/parametres', viewSettings],
+  ['/emails', viewEmails],
+  ['/emails/:tab', viewEmails],
   ['/parametres/emails', viewEmails],
   ['/parametres/emails/:tab', viewEmails],
   ['/parametres/:tab', viewSettings],
@@ -173,13 +176,12 @@ function renderLayout() {
   // Menu « + Nouveau ».
   app.querySelector('[data-new]').addEventListener('click', (e) => {
     openMenu(e.currentTarget, [
-      { label: 'Article', icon: 'newspaper', onClick: () => createThenEdit('article', 'articles') },
-      { label: 'Guide', icon: 'book-open', onClick: () => createThenEdit('guide', 'guides') },
-      { label: 'Question FAQ', icon: 'help-circle', onClick: () => createThenEdit('faq', 'faq') },
+      { label: 'Nouvelle demande', icon: 'file-text', onClick: () => createThenEdit('demande', 'demandes') },
+      { label: 'Nouvel artisan', icon: 'hard-hat', onClick: () => createThenEdit('artisan', 'artisans') },
+      { label: 'Nouveau métier', icon: 'wrench', onClick: () => navigate('/metiers?new=1') },
       'hr',
-      { label: 'Artisan', icon: 'hard-hat', onClick: () => createThenEdit('artisan', 'artisans') },
-      { label: 'Demande de devis', icon: 'file-text', onClick: () => createThenEdit('demande', 'demandes') },
-      { label: 'Rendez-vous', icon: 'calendar', onClick: () => createThenEdit('rdv', 'rdv') },
+      { label: 'Nouvel article', icon: 'newspaper', onClick: () => createThenEdit('article', 'articles') },
+      { label: 'Nouveau guide', icon: 'book-open', onClick: () => createThenEdit('guide', 'guides') },
     ]);
   });
 

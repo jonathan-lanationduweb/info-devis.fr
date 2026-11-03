@@ -10,6 +10,10 @@ $idv_terms = get_terms(['taxonomy' => 'metier', 'hide_empty' => false, 'parent' 
 if (is_wp_error($idv_terms)) {
     $idv_terms = [];
 }
+// N'exposer dans le formulaire que les métiers visibles dans le devis (réglage admin).
+if (function_exists('idc_metier_visible')) {
+    $idv_terms = array_values(array_filter($idv_terms, static fn($t) => idc_metier_visible((int) $t->term_id, 'devis')));
+}
 
 // Pré-sélection (?metier=slug depuis la recherche héro / pages catégories) + ville.
 $idv_pre_slug  = sanitize_title($_GET['metier'] ?? ($_GET['categorie'] ?? ''));
@@ -113,8 +117,8 @@ $idv_pre_multi = array_filter(array_map('sanitize_title', explode(',', (string) 
 
           <!-- Description -->
           <div class="space-y-2">
-            <label class="font-label text-[10px] uppercase tracking-widest text-secondary font-bold">Décrivez votre projet *</label>
-            <textarea name="description" rows="4" required
+            <label for="idv-devis-description" class="font-label text-[10px] uppercase tracking-widest text-secondary font-bold">Décrivez votre projet *</label>
+            <textarea id="idv-devis-description" name="description" rows="4" required
               class="w-full bg-surface-container border-none focus:ring-1 focus:ring-primary p-4 rounded-xl font-body text-on-surface resize-none"
               placeholder="Détaillez vos besoins pour obtenir une estimation précise..."></textarea>
           </div>
@@ -155,40 +159,40 @@ $idv_pre_multi = array_filter(array_map('sanitize_title', explode(',', (string) 
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div class="space-y-2">
-              <label class="font-label text-[10px] uppercase tracking-widest text-secondary font-bold">Prénom *</label>
-              <input type="text" name="first_name" required placeholder="Jean" autocomplete="given-name"
+              <label for="idv-devis-first" class="font-label text-[10px] uppercase tracking-widest text-secondary font-bold">Prénom *</label>
+              <input id="idv-devis-first" type="text" name="first_name" required placeholder="Jean" autocomplete="given-name"
                 class="w-full bg-surface-container border-none focus:ring-1 focus:ring-primary p-4 rounded-xl font-body text-on-surface">
             </div>
             <div class="space-y-2">
-              <label class="font-label text-[10px] uppercase tracking-widest text-secondary font-bold">Nom</label>
-              <input type="text" name="last_name" placeholder="Dupont" autocomplete="family-name"
-                class="w-full bg-surface-container border-none focus:ring-1 focus:ring-primary p-4 rounded-xl font-body text-on-surface">
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div class="space-y-2">
-              <label class="font-label text-[10px] uppercase tracking-widest text-secondary font-bold">Email *</label>
-              <input type="email" name="email" required placeholder="jean@example.com" autocomplete="email" inputmode="email"
-                class="w-full bg-surface-container border-none focus:ring-1 focus:ring-primary p-4 rounded-xl font-body text-on-surface">
-            </div>
-            <div class="space-y-2">
-              <label class="font-label text-[10px] uppercase tracking-widest text-secondary font-bold">Téléphone</label>
-              <input type="tel" name="phone" placeholder="06 00 00 00 00" autocomplete="tel" inputmode="tel"
+              <label for="idv-devis-last" class="font-label text-[10px] uppercase tracking-widest text-secondary font-bold">Nom</label>
+              <input id="idv-devis-last" type="text" name="last_name" placeholder="Dupont" autocomplete="family-name"
                 class="w-full bg-surface-container border-none focus:ring-1 focus:ring-primary p-4 rounded-xl font-body text-on-surface">
             </div>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div class="space-y-2">
-              <label class="font-label text-[10px] uppercase tracking-widest text-secondary font-bold">Ville *</label>
-              <input type="text" name="ville" required placeholder="Paris" autocomplete="address-level2"
+              <label for="idv-devis-email" class="font-label text-[10px] uppercase tracking-widest text-secondary font-bold">Email *</label>
+              <input id="idv-devis-email" type="email" name="email" required placeholder="jean@example.com" autocomplete="email" inputmode="email"
+                class="w-full bg-surface-container border-none focus:ring-1 focus:ring-primary p-4 rounded-xl font-body text-on-surface">
+            </div>
+            <div class="space-y-2">
+              <label for="idv-devis-phone" class="font-label text-[10px] uppercase tracking-widest text-secondary font-bold">Téléphone</label>
+              <input id="idv-devis-phone" type="tel" name="phone" placeholder="06 00 00 00 00" autocomplete="tel" inputmode="tel"
+                class="w-full bg-surface-container border-none focus:ring-1 focus:ring-primary p-4 rounded-xl font-body text-on-surface">
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="space-y-2">
+              <label for="idv-devis-ville" class="font-label text-[10px] uppercase tracking-widest text-secondary font-bold">Ville *</label>
+              <input id="idv-devis-ville" type="text" name="ville" required placeholder="Paris" autocomplete="address-level2"
                 value="<?php echo esc_attr($idv_pre_ville); ?>"
                 class="w-full bg-surface-container border-none focus:ring-1 focus:ring-primary p-4 rounded-xl font-body text-on-surface">
             </div>
             <div class="space-y-2">
-              <label class="font-label text-[10px] uppercase tracking-widest text-secondary font-bold">Code postal</label>
-              <input type="text" name="code_postal" placeholder="75001" pattern="[0-9]{5}" maxlength="5" autocomplete="postal-code" inputmode="numeric"
+              <label for="idv-devis-cp" class="font-label text-[10px] uppercase tracking-widest text-secondary font-bold">Code postal</label>
+              <input id="idv-devis-cp" type="text" name="code_postal" placeholder="75001" pattern="[0-9]{5}" maxlength="5" autocomplete="postal-code" inputmode="numeric"
                 class="w-full bg-surface-container border-none focus:ring-1 focus:ring-primary p-4 rounded-xl font-body text-on-surface">
             </div>
           </div>

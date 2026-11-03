@@ -59,6 +59,13 @@ if ($idv_sort === 'recommended' && !$idv_q && !$idv_ville) {
 }
 
 $idv_terms    = get_terms(['taxonomy' => 'metier', 'hide_empty' => false, 'parent' => 0, 'orderby' => 'name']);
+if (is_wp_error($idv_terms)) {
+    $idv_terms = [];
+}
+// Filtres de l'annuaire : n'exposer que les métiers visibles dans les filtres.
+if (function_exists('idc_metier_visible')) {
+    $idv_terms = array_values(array_filter($idv_terms, static fn($t) => idc_metier_visible((int) $t->term_id, 'filtres')));
+}
 $idv_base_url = home_url('/professionnels/');
 ?>
 

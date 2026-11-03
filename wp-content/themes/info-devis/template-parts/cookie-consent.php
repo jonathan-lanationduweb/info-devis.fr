@@ -23,7 +23,7 @@ $idv_policy = home_url('/confidentialite/');
           <span><strong>Nécessaires</strong> — indispensables au fonctionnement (connexion, panier). Toujours actifs.</span>
         </label>
         <label class="idc-consent__cat">
-          <input type="checkbox" id="idc-cat-analytics" checked>
+          <input type="checkbox" id="idc-cat-analytics">
           <span><strong>Mesure d'audience</strong> — statistiques de visite anonymisées (Google Analytics).</span>
         </label>
         <label class="idc-consent__cat">

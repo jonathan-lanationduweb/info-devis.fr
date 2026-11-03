@@ -461,6 +461,7 @@ table.ida-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .ida-greeting h1 { font-size: 24px; margin: 0; font-weight: 800; letter-spacing: -.4px; }
 .ida-greeting p { margin: 3px 0 0; color: var(--ida-text-soft); font-size: 13.5px; text-transform: capitalize; }
 .ida-stats { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; margin: 22px 0; }
+.ida-stats--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .ida-stat {
   background: var(--ida-surface); border: 1px solid var(--ida-border); border-radius: var(--ida-r);
   padding: 16px; box-shadow: var(--ida-shadow-sm); text-decoration: none; color: inherit; display: block;
@@ -645,7 +646,11 @@ table.ida-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   .ida-app.is-nav-open .ida-sidebar { transform: none; box-shadow: var(--ida-shadow-lg); }
   .ida-app.is-nav-open .ida-nav-scrim { position: fixed; inset: 0; z-index: 39; background: rgba(15,31,51,.4); }
   .ida-view { padding: 18px 14px 56px; }
-  .ida-stats { grid-template-columns: repeat(2, 1fr); }
+  .ida-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ida-stat { min-width: 0; }
+  .ida-stat__value { font-size: 21px; overflow-wrap: anywhere; }
+  .ida-metier-row { flex-wrap: wrap; }
+  .ida-metier-row .actions { flex: 1 0 100%; justify-content: flex-end; margin-top: 2px; }
   .ida-cards-grid { grid-template-columns: 1fr; }
   .ida-kanban { display: flex; overflow-x: auto; padding-bottom: 8px; }
   .ida-kanban__col { flex: 0 0 260px; }
@@ -656,3 +661,45 @@ table.ida-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
   .ida-table .hide-sm { display: none; }
   .ida-cal__day { min-height: 64px; }
 }
+
+/* ── Aperçu partagé (Desktop/Tablette/Mobile) ─────────────────────────── */
+.ida-preview{position:sticky;top:16px;background:#fff;border:1px solid var(--ida-border,#e5e7eb);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;max-height:calc(100vh - 40px)}
+.ida-preview__bar{display:flex;align-items:center;gap:12px;padding:10px 12px;border-bottom:1px solid var(--ida-border,#e5e7eb);background:#f9fafb}
+.ida-preview__title{font-weight:700;font-size:13px;color:var(--ida-text,#111827)}
+.ida-preview__devices{display:flex;gap:4px;margin-left:auto}
+.ida-preview__dev{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border:1px solid var(--ida-border,#e5e7eb);background:#fff;border-radius:8px;font-size:12px;color:var(--ida-text-soft,#6b7280);cursor:pointer}
+.ida-preview__dev span{display:none}
+.ida-preview__dev.is-active{background:var(--ida-primary,#207752);color:#fff;border-color:var(--ida-primary,#207752)}
+@media(min-width:1200px){.ida-preview__dev span{display:inline}}
+.ida-preview__stage{flex:1;overflow:auto;display:flex;justify-content:center;background:#eef0f2;padding:14px}
+.ida-preview__frame{width:100%;min-height:620px;height:70vh;border:0;background:#fff;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.06);transition:width .25s}
+
+/* ── Éditeur carousel : composition des métiers ───────────────────────── */
+.ida-editor-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:1023px){.ida-editor-split{grid-template-columns:1fr}}
+.ida-comp-list{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.ida-comp-row{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#fff;border:1px solid var(--ida-border,#e5e7eb);border-radius:10px}
+.ida-comp-row.dragging{opacity:.5}
+.ida-comp-row__grip{cursor:grab;color:#9ca3af;display:flex}
+.ida-comp-row__name{flex:1;font-weight:600;font-size:14px}
+.ida-comp-row__badge{font-size:11px;color:var(--ida-text-soft,#6b7280)}
+
+/* ── Hubs simplifiés (Apparence, Accueil) ─────────────────────────────── */
+.ida-hub-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.ida-hub-card{display:flex;align-items:flex-start;gap:14px}
+.ida-hub-card__icon{width:40px;height:40px;flex:0 0 40px;border-radius:10px;background:var(--ida-primary-soft,#e7f1ec);color:var(--ida-primary,#207752);display:flex;align-items:center;justify-content:center}
+.ida-hub-card__body{flex:1;min-width:0}
+.ida-hub-card__body h3{margin:0 0 3px;font-size:15px;font-weight:700;color:var(--ida-text,#111827)}
+.ida-hub-card__body p{margin:0;font-size:13px;color:var(--ida-text-soft,#6b7280);line-height:1.4}
+.ida-hub-card__action{margin-left:auto;flex-shrink:0}
+.ida-hub-card__state{font-size:12px;font-weight:600;margin-top:6px}
+/* Deux niveaux : bloc de réglages avancés repliable */
+.ida-advanced{margin-top:22px;border-top:1px dashed var(--ida-border,#e5e7eb);padding-top:14px}
+.ida-advanced__toggle{display:inline-flex;align-items:center;gap:6px;background:none;border:none;color:var(--ida-text-soft,#6b7280);font-size:13px;font-weight:600;cursor:pointer;padding:4px 0}
+.ida-advanced__toggle .chev{transition:transform .2s}
+.ida-advanced__toggle[aria-expanded="true"] .chev{transform:rotate(180deg)}
+.ida-status-line{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--ida-border,#e5e7eb);border-radius:10px;background:#fff;margin-bottom:8px}
+.ida-status-line__dot{width:10px;height:10px;border-radius:50%;flex:0 0 10px}
+.ida-status-line__dot--ok{background:#16a34a}.ida-status-line__dot--warn{background:#d97706}.ida-status-line__dot--err{background:#dc2626}
+.ida-status-line__label{font-weight:600;font-size:14px}
+.ida-status-line__meta{margin-left:auto;font-size:12px;color:var(--ida-text-soft,#6b7280)}

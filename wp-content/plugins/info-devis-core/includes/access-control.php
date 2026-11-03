@@ -59,6 +59,15 @@ add_action('admin_init', static function (): void {
     if (wp_doing_ajax() || wp_doing_cron()) {
         return;
     }
+    // admin-post.php est le canal officiel des soumissions de formulaires du
+    // front (checkout Stripe, avis, profil, RDV…) : chaque action y applique
+    // déjà ses propres contrôles (nonce + rôle). Le bloquer ici redirigeait
+    // les artisans/clients AVANT l'exécution du handler — c'est ce qui rendait
+    // l'abonnement Stripe impossible. Seuls les ÉCRANS wp-admin sont gardés.
+    global $pagenow;
+    if ($pagenow === 'admin-post.php') {
+        return;
+    }
     if (idc_ac_can_use_wp_admin()) {
         return; // administrateurs + équipe : accès conservé
     }

@@ -551,6 +551,9 @@ require_once __DIR__ . '/includes/documents.php';
 require_once __DIR__ . '/includes/apparence.php';
 require_once __DIR__ . '/includes/artisan-blog.php';
 require_once __DIR__ . '/includes/stripe.php';
+require_once __DIR__ . '/includes/automations.php';
+require_once __DIR__ . '/includes/privacy.php';
+require_once __DIR__ . '/includes/metier-display.php';
 require_once __DIR__ . '/includes/seo.php';
 require_once __DIR__ . '/includes/admin-pages.php';
 

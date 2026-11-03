@@ -45,7 +45,24 @@ function ida_rest_item_get(WP_REST_Request $req)
     $terms = get_the_terms($post, 'metier');
     $cats  = $post->post_type === 'post' ? get_the_terms($post, 'category') : false;
 
+    // Score de complétude de la fiche artisan (calculé par info-devis-core).
+    $completeness = null;
+    $plan_locked  = false;
+    if ($type === 'artisan') {
+        if (function_exists('idc_profile_completeness')) {
+            $completeness = idc_profile_completeness($post->ID);
+        }
+        // Plan en lecture seule si abonnement Stripe actif (décision métier).
+        $uid = (int) get_post_meta($post->ID, '_idc_user_id', true);
+        if ($uid) {
+            $plan_locked = (bool) get_user_meta($uid, '_idc_stripe_subscription_id', true)
+                && in_array((string) get_user_meta($uid, '_idc_stripe_status', true), ['active', 'trialing', 'past_due'], true);
+        }
+    }
+
     return [
+        'completeness' => $completeness,
+        'plan_locked'  => $plan_locked,
         'id'        => $post->ID,
         'type'      => $type,
         'title'     => $post->post_title,
@@ -65,6 +82,43 @@ function ida_rest_item_get(WP_REST_Request $req)
         'enums'     => ida_enums(),
         'row'       => ida_format_row($type, $post),
     ];
+}
+
+/**
+ * Applique un changement de plan à une fiche artisan depuis le back-office.
+ * Décision métier (31/08/2026) : Stripe étant source de vérité, le plan est
+ * EN LECTURE SEULE tant qu'un abonnement Stripe est actif ; il n'est modifiable
+ * que pour les artisans sans abonnement, et via idc_stripe_set_plan (qui garde
+ * user_meta ET fiche cohérents). Stripe n'est jamais modifié à la main.
+ *
+ * @return true|WP_Error
+ */
+function ida_apply_artisan_plan(int $fiche_id, string $plan)
+{
+    $enums = ida_enums();
+    if (!isset($enums['plan'][$plan])) {
+        return true; // valeur invalide ignorée silencieusement
+    }
+    $uid = (int) get_post_meta($fiche_id, '_idc_user_id', true);
+    if (!$uid) {
+        update_post_meta($fiche_id, '_idc_plan', $plan); // fiche orpheline (sans compte)
+        return true;
+    }
+    if ((string) get_user_meta($uid, '_idc_plan', true) === $plan) {
+        return true; // pas de changement
+    }
+    $has_sub = get_user_meta($uid, '_idc_stripe_subscription_id', true)
+        && in_array((string) get_user_meta($uid, '_idc_stripe_status', true), ['active', 'trialing', 'past_due'], true);
+    if ($has_sub) {
+        return ida_error('Plan piloté par Stripe : non modifiable manuellement tant que l\'abonnement est actif.', 409);
+    }
+    if (function_exists('idc_stripe_set_plan')) {
+        idc_stripe_set_plan($uid, $plan, []); // met à jour user_meta ET fiche
+    } else {
+        update_post_meta($fiche_id, '_idc_plan', $plan);
+        update_user_meta($uid, '_idc_plan', $plan);
+    }
+    return true;
 }
 
 /** Corps commun de sauvegarde (create + update). */
@@ -100,20 +154,25 @@ function ida_apply_item_payload(string $type, int $post_id, array $body)
     }
 
     // Metas _idc_ (liste blanche par type + validation des énumérations).
+    // Les clés « métier » (statut d'avis, vérification, plan, siret vérifié,
+    // statut RDV) NE sont PAS écrites ici : elles passent par les fonctions
+    // officielles du core plus bas, pour garantir les mêmes effets de bord
+    // (emails, notifications, recalculs) que depuis le front.
     $enums   = ida_enums();
-    $checks  = [
-        'plan' => 'plan', 'badge_level' => 'badge', 'verification_status' => 'verification',
-        'urgency' => 'urgency', 'statut' => 'rdv_status',
+    $checks  = ['badge_level' => 'badge', 'urgency' => 'urgency'];
+    $managed = [
+        'avis'    => ['status', 'verified'],
+        'artisan' => ['plan', 'verification_status', 'siret_verified'],
+        'rdv'     => ['statut'],
     ];
     if (!empty($body['metas']) && is_array($body['metas'])) {
         foreach (ida_meta_keys($type) as $key) {
-            if (!array_key_exists($key, $body['metas'])) {
+            if (!array_key_exists($key, $body['metas']) || in_array($key, $managed[$type] ?? [], true)) {
                 continue;
             }
             $value = sanitize_text_field((string) $body['metas'][$key]);
-            if ($key === 'status') {
-                $enum = $type === 'avis' ? 'avis_status' : 'demande_status';
-                if (!isset($enums[$enum][$value])) {
+            if ($key === 'status') { // demande uniquement (avis géré plus bas)
+                if (!isset($enums['demande_status'][$value])) {
                     continue;
                 }
             } elseif (isset($checks[$key]) && $value !== '' && !isset($enums[$checks[$key]][$value])) {
@@ -123,14 +182,36 @@ function ida_apply_item_payload(string $type, int $post_id, array $body)
         }
     }
 
-    // Synchronisations héritées d'info-devis-core.
-    if ($type === 'avis') {
-        $status = ida_meta($post_id, 'status');
-        update_post_meta($post_id, '_idc_approved', $status === 'approved' ? '1' : '0');
-        $artisan_id = (int) ida_meta($post_id, 'artisan_post_id');
-        if ($artisan_id && function_exists('idc_recalc_artisan_rating')) {
-            idc_recalc_artisan_rating($artisan_id);
+    // Écritures métier déléguées au core (voies officielles uniques).
+    $metas = (!empty($body['metas']) && is_array($body['metas'])) ? $body['metas'] : [];
+
+    if ($type === 'avis' && isset($metas['status'])) {
+        $st = sanitize_text_field((string) $metas['status']);
+        if (isset($enums['avis_status'][$st]) && function_exists('idc_avis_set_status')) {
+            $r = idc_avis_set_status($post_id, $st, ['source' => 'admin']);
+            if (is_wp_error($r)) {
+                return $r;
+            }
         }
+    }
+
+    if ($type === 'artisan') {
+        if (isset($metas['verification_status'])) {
+            $vs = sanitize_text_field((string) $metas['verification_status']);
+            if (isset($enums['verification'][$vs]) && function_exists('idc_artisan_set_verification')) {
+                $r = idc_artisan_set_verification($post_id, $vs, ['source' => 'admin']);
+                if (is_wp_error($r)) {
+                    return $r;
+                }
+            }
+        }
+        if (isset($metas['plan'])) {
+            $r = ida_apply_artisan_plan($post_id, sanitize_text_field((string) $metas['plan']));
+            if (is_wp_error($r)) {
+                return $r;
+            }
+        }
+        // _idc_siret_verified n'est jamais écrit ici : seule la logique SIRET le pose.
     }
 
     // Taxonomies.
@@ -273,35 +354,31 @@ function ida_rest_item_action(WP_REST_Request $req)
             if (!isset($enums['avis_status'][$value])) {
                 return ida_error('Statut invalide');
             }
-            update_post_meta($post->ID, '_idc_status', $value);
-            update_post_meta($post->ID, '_idc_approved', $value === 'approved' ? '1' : '0');
-            $artisan_id = (int) ida_meta($post->ID, 'artisan_post_id');
-            if ($artisan_id && function_exists('idc_recalc_artisan_rating')) {
-                idc_recalc_artisan_rating($artisan_id);
+            if (!function_exists('idc_avis_set_status')) {
+                return ida_error('Module avis indisponible', 500);
             }
-            return ['ok' => true, 'status' => $value];
+            $r = idc_avis_set_status($post->ID, $value, ['source' => 'admin']);
+            return is_wp_error($r) ? $r : ['ok' => true, 'status' => $value];
 
-        case 'verify': // Vérification artisan
+        case 'verify': // Vérification artisan (voie officielle unique)
             if (!isset($enums['verification'][$value])) {
                 return ida_error('Statut invalide');
             }
-            update_post_meta($post->ID, '_idc_verification_status', $value);
-            if ($value === 'validated') {
-                if (ida_meta($post->ID, 'badge_level') === 'referenced') {
-                    update_post_meta($post->ID, '_idc_badge_level', 'verified');
-                }
-                if ($post->post_status === 'pending') {
-                    wp_update_post(['ID' => $post->ID, 'post_status' => 'publish']);
-                }
+            if (!function_exists('idc_artisan_set_verification')) {
+                return ida_error('Module vérification indisponible', 500);
             }
-            return ['ok' => true, 'status' => $value];
+            $r = idc_artisan_set_verification($post->ID, $value, ['source' => 'admin']);
+            return is_wp_error($r) ? $r : ['ok' => true, 'status' => $value];
 
-        case 'rdv_status':
+        case 'rdv_status': // Voie officielle unique (transitions + notifications)
             if (!isset($enums['rdv_status'][$value])) {
                 return ida_error('Statut invalide');
             }
-            update_post_meta($post->ID, '_idc_statut', $value);
-            return ['ok' => true, 'status' => $value];
+            if (!function_exists('idc_rdv_set_status')) {
+                return ida_error('Module RDV indisponible', 500);
+            }
+            $r = idc_rdv_set_status($post->ID, $value, ['source' => 'admin']);
+            return is_wp_error($r) ? $r : ['ok' => true, 'status' => $value];
     }
 
     return ida_error('Action inconnue : ' . $action);

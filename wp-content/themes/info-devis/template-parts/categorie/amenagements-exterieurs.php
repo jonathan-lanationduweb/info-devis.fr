@@ -21,7 +21,7 @@ $idv_cover = file_exists(get_template_directory() . '/assets/images/categories/a
 <!-- Hero -->
 <section class="relative min-h-[870px] flex items-center overflow-hidden bg-surface-container-low">
   <div class="absolute inset-0 z-0">
-    <img class="w-full h-full object-cover" src="https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=1400&q=80" alt="Amenagements exterieurs">
+    <img class="w-full h-full object-cover" src="<?php echo esc_url(IDV_THEME_URI . '/assets/images/imported/ux-6e9b5cd50f94b3d4.jpg'); ?>" alt="Amenagements exterieurs">
     <div class="absolute inset-0 bg-gradient-to-r from-background via-background/40 to-transparent"></div>
   </div>
   <div class="relative z-10 max-w-[1440px] mx-auto px-8 w-full">
@@ -104,8 +104,8 @@ $idv_cover = file_exists(get_template_directory() . '/assets/images/categories/a
       </div>
     </div>
     <div class="grid grid-cols-2 gap-4">
-      <img src="https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=600&q=80" alt="Construction" class="w-full aspect-[3/4] object-cover rounded-xl mt-12">
-      <img src="https://images.unsplash.com/photo-1416879595882-3373a0480b5b?w=600&q=80" alt="Materiaux" class="w-full aspect-[3/4] object-cover rounded-xl">
+      <img src="<?php echo esc_url(IDV_THEME_URI . '/assets/images/imported/ux-fee97f631ac3db7c.jpg'); ?>" alt="Construction" class="w-full aspect-[3/4] object-cover rounded-xl mt-12">
+      <img src="<?php echo esc_url(IDV_THEME_URI . '/assets/images/imported/ux-53c0db17d3da9862.jpg'); ?>" alt="Materiaux" class="w-full aspect-[3/4] object-cover rounded-xl">
     </div>
   </div>
 </section>

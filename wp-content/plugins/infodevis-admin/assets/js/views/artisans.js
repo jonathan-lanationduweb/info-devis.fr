@@ -127,9 +127,26 @@ export async function viewArtisanEdit(el, params) {
           ${field('Publication', select('status', { publish: 'Publié', draft: 'Suspendu (brouillon)', pending: 'En attente' }, item.status === 'auto-draft' ? 'draft' : item.status))}
           ${field('Vérification', select('m_verification_status', enums.verification, m.verification_status || 'pending'))}
           ${field('Badge', select('m_badge_level', enums.badge, m.badge_level || 'referenced'))}
-          ${field('Abonnement', select('m_plan', enums.plan, m.plan || 'gratuit'))}
+          ${item.plan_locked
+            ? `${field('Abonnement', select('m_plan', enums.plan, m.plan || 'gratuit').replace('<select', '<select disabled'))}
+               <div class="ida-card__sub" style="margin-top:-6px;">🔒 Plan piloté par Stripe (abonnement actif) — modifiable uniquement via Stripe.</div>`
+            : field('Abonnement', select('m_plan', enums.plan, m.plan || 'gratuit'))}
           ${m.rating_avg ? `<div class="ida-card__sub" style="margin-top:6px;">Note : <strong>${esc(m.rating_avg)}/5</strong> (${esc(m.rating_count || 0)} avis)</div>` : ''}
         </div>
+        ${item.completeness ? `
+        <div class="ida-card ida-card--pad">
+          <h2 class="ida-card__title">Complétude de la fiche</h2>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <div style="flex:1;height:8px;border-radius:4px;background:var(--ida-border);overflow:hidden;">
+              <div style="height:100%;width:${Number(item.completeness.score)}%;border-radius:4px;background:${item.completeness.score >= 80 ? 'var(--ida-success, #16a34a)' : item.completeness.score >= 50 ? 'var(--ida-warning, #d97706)' : 'var(--ida-danger, #dc2626)'};"></div>
+            </div>
+            <strong>${Number(item.completeness.score)}%</strong>
+          </div>
+          ${item.completeness.manquants.length ? `
+            <div class="ida-card__sub" style="margin-top:8px;">Manque : ${item.completeness.manquants.map(esc).join(', ')}.</div>
+            <div class="ida-card__sub" style="margin-top:4px;">Un rappel automatique est envoyé à l'artisan si le score reste sous le seuil configuré.</div>`
+            : '<div class="ida-card__sub" style="margin-top:8px;">Fiche complète.</div>'}
+        </div>` : ''}
         <div class="ida-card ida-card--pad">
           <h2 class="ida-card__title">Photo</h2>
           ${imagePickerHtml('thumbnail', item.thumbnail_url)}

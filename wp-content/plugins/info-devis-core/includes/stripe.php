@@ -140,7 +140,11 @@ add_action('admin_post_idc_stripe_checkout', static function (): void {
         'mode'                            => 'subscription',
         'line_items[0][price]'            => $price,
         'line_items[0][quantity]'         => 1,
-        'success_url'                     => home_url('/dashboard/artisan/abonnement/?abo=ok'),
+        // {CHECKOUT_SESSION_ID} est substitué par Stripe : permet la
+        // vérification serveur au retour, sans dépendre du webhook (voir
+        // idc_stripe_confirm_on_return). Indispensable en local où Stripe
+        // ne peut pas joindre le site ; filet de sécurité en production.
+        'success_url'                     => home_url('/dashboard/artisan/abonnement/?abo=ok&session_id={CHECKOUT_SESSION_ID}'),
         'cancel_url'                      => home_url('/tarifs-pro/?abo=annule'),
         'client_reference_id'             => $user->ID,
         'customer_email'                  => $user->user_email,
@@ -236,13 +240,65 @@ function idc_stripe_webhook(WP_REST_Request $request): WP_REST_Response
                 if ($user) {
                     idc_send_mail('abonnement_active', $user->user_email, ['{plan}' => ucfirst($plan)]);
                 }
+                idc_stripe_log_event($event['type'], $user_id, 'ok', 'webhook', 'plan ' . $plan . ' activé');
+                idc_stripe_cancel_other_subs($user_id, (string) ($object['subscription'] ?? ''));
+            } else {
+                idc_stripe_log_event($event['type'], $user_id, 'ignoré', 'webhook', 'metadata incomplète');
+            }
+            break;
+
+        // Renouvellement réussi : mise à jour de la période et du statut.
+        case 'invoice.paid':
+            $user_id = idc_stripe_user_from_customer((string) ($object['customer'] ?? ''));
+            if ($user_id) {
+                update_user_meta($user_id, '_idc_stripe_status', 'active');
+                delete_user_meta($user_id, '_idc_stripe_past_due_since');
+                $period_end = (int) ($object['lines']['data'][0]['period']['end'] ?? 0);
+                if ($period_end) {
+                    update_user_meta($user_id, '_idc_stripe_period_end', gmdate('Y-m-d H:i:s', $period_end));
+                }
+                idc_stripe_log_event($event['type'], $user_id, 'ok', 'webhook', 'période prolongée');
+            }
+            break;
+
+        // Changement de formule (upgrade/downgrade) ou annulation programmée.
+        case 'customer.subscription.updated':
+            $user_id = (int) ($object['metadata']['user_id'] ?? 0)
+                ?: idc_stripe_user_from_customer((string) ($object['customer'] ?? ''));
+            if ($user_id) {
+                $price = (string) ($object['items']['data'][0]['price']['id'] ?? '');
+                $plan  = idc_stripe_plan_from_price($price);
+                if (in_array($object['status'] ?? '', ['active', 'trialing', 'past_due'], true) && $plan !== '') {
+                    idc_stripe_set_plan($user_id, $plan, [
+                        'customer'     => (string) ($object['customer'] ?? ''),
+                        'subscription' => (string) ($object['id'] ?? ''),
+                    ]);
+                }
+                update_user_meta($user_id, '_idc_stripe_status', (string) ($object['status'] ?? ''));
+                if (($object['status'] ?? '') === 'active') {
+                    delete_user_meta($user_id, '_idc_stripe_past_due_since');
+                }
+                update_user_meta($user_id, '_idc_stripe_cancel_at_period_end', empty($object['cancel_at_period_end']) ? '0' : '1');
+                if (!empty($object['current_period_end'])) {
+                    update_user_meta($user_id, '_idc_stripe_period_end', gmdate('Y-m-d H:i:s', (int) $object['current_period_end']));
+                }
+                idc_stripe_log_event($event['type'], $user_id, 'ok', 'webhook', 'statut ' . ($object['status'] ?? '?') . ($plan ? ', plan ' . $plan : ''));
             }
             break;
 
         case 'invoice.payment_failed':
             $user_id = idc_stripe_user_from_customer((string) ($object['customer'] ?? ''));
-            if ($user_id && ($user = get_userdata($user_id))) {
-                idc_send_mail('paiement_echec', $user->user_email, ['{plan}' => '']);
+            if ($user_id) {
+                update_user_meta($user_id, '_idc_stripe_status', 'past_due');
+                // Départ du délai de grâce (l'accès est maintenu N jours,
+                // puis idc_task_grace_paiements repasse le compte en gratuit).
+                if (!get_user_meta($user_id, '_idc_stripe_past_due_since', true)) {
+                    update_user_meta($user_id, '_idc_stripe_past_due_since', current_time('mysql'));
+                }
+                if ($user = get_userdata($user_id)) {
+                    idc_send_mail('paiement_echec', $user->user_email, ['{plan}' => '']);
+                }
+                idc_stripe_log_event($event['type'], $user_id, 'ok', 'webhook', 'échec de paiement notifié, délai de grâce ouvert');
             }
             break;
 
@@ -254,11 +310,13 @@ function idc_stripe_webhook(WP_REST_Request $request): WP_REST_Response
             if ($user_id) {
                 $ancien_plan = (string) get_user_meta($user_id, '_idc_plan', true);
                 idc_stripe_set_plan($user_id, 'gratuit', []);
+                update_user_meta($user_id, '_idc_stripe_status', 'canceled');
                 if ($user = get_userdata($user_id)) {
                     idc_send_mail('abonnement_annule', $user->user_email, [
                         '{plan}' => ucfirst($ancien_plan ?: 'payante'),
                     ], ['type' => 'user', 'id' => $user_id]);
                 }
+                idc_stripe_log_event($event['type'], $user_id, 'ok', 'webhook', 'retour au plan gratuit');
             }
             break;
     }
@@ -305,3 +363,225 @@ function idc_stripe_user_from_customer(string $customer_id): int
     ]);
     return $users ? (int) $users[0] : 0;
 }
+
+/* ---------------------------------------------------------------------- */
+/*  Journal des événements Stripe (sans secrets)                           */
+/* ---------------------------------------------------------------------- */
+
+/** Journalise un événement Stripe traité (webhook, retour Checkout, sync). */
+function idc_stripe_log_event(string $type, int $user_id, string $result, string $source, string $detail = ''): void
+{
+    $log   = (array) get_option('idc_stripe_event_log', []);
+    $log[] = [
+        'date'   => current_time('mysql'),
+        'type'   => $type,
+        'user'   => $user_id,
+        'result' => $result,   // ok | erreur | ignoré
+        'source' => $source,   // webhook | retour | sync | admin
+        'detail' => mb_substr($detail, 0, 160),
+    ];
+    update_option('idc_stripe_event_log', array_slice($log, -100), false);
+}
+
+/** Price ID → plan InfoDevis (les Price IDs restent dans wp-config). */
+function idc_stripe_plan_from_price(string $price_id): string
+{
+    if ($price_id !== '' && defined('IDC_STRIPE_PRICE_GOLD') && $price_id === IDC_STRIPE_PRICE_GOLD) {
+        return 'gold';
+    }
+    if ($price_id !== '' && defined('IDC_STRIPE_PRICE_SILVER') && $price_id === IDC_STRIPE_PRICE_SILVER) {
+        return 'silver';
+    }
+    return '';
+}
+
+/* ---------------------------------------------------------------------- */
+/*  Confirmation au retour de Checkout (sans dépendre du webhook)          */
+/* ---------------------------------------------------------------------- */
+
+/**
+ * Au retour de Stripe (?abo=ok&session_id=cs_…), vérifie la session côté
+ * serveur et active le plan immédiatement. Stripe reste la source de vérité :
+ * on ne fait confiance qu'à la réponse de l'API, jamais aux paramètres d'URL.
+ * Idempotent : réappliquer le même plan est sans effet.
+ */
+add_action('template_redirect', 'idc_stripe_confirm_on_return');
+function idc_stripe_confirm_on_return(): void
+{
+    if (!isset($_GET['session_id']) || !is_user_logged_in() || !idc_stripe_ready()) {
+        return;
+    }
+    $session_id = sanitize_text_field(wp_unslash($_GET['session_id']));
+    if (!preg_match('/^cs_[a-zA-Z0-9_]+$/', $session_id)) {
+        return;
+    }
+    $session = idc_stripe_request('GET', 'checkout/sessions/' . rawurlencode($session_id));
+    if (is_wp_error($session)) {
+        idc_stripe_log_event('checkout.retour', get_current_user_id(), 'erreur', 'retour', $session->get_error_message());
+        return;
+    }
+    $user_id = (int) ($session['metadata']['user_id'] ?? $session['client_reference_id'] ?? 0);
+    // La session doit appartenir à l'utilisateur connecté et être payée.
+    if ($user_id !== get_current_user_id() || ($session['payment_status'] ?? '') !== 'paid') {
+        idc_stripe_log_event('checkout.retour', $user_id, 'ignoré', 'retour', 'session non payée ou utilisateur différent');
+        return;
+    }
+    $plan = sanitize_key($session['metadata']['plan'] ?? '');
+    if (!in_array($plan, ['silver', 'gold'], true)) {
+        return;
+    }
+    $deja = get_user_meta($user_id, '_idc_plan', true) === $plan
+        && get_user_meta($user_id, '_idc_stripe_subscription_id', true) === (string) ($session['subscription'] ?? '');
+    idc_stripe_set_plan($user_id, $plan, [
+        'customer'     => (string) ($session['customer'] ?? ''),
+        'subscription' => (string) ($session['subscription'] ?? ''),
+    ]);
+    if (!$deja) {
+        $user = get_userdata($user_id);
+        if ($user) {
+            idc_send_mail('abonnement_active', $user->user_email, ['{plan}' => ucfirst($plan)]);
+        }
+        idc_stripe_log_event('checkout.retour', $user_id, 'ok', 'retour', 'plan ' . $plan . ' activé au retour de Checkout');
+        idc_stripe_cancel_other_subs($user_id, (string) ($session['subscription'] ?? ''));
+    }
+}
+
+/**
+ * Lors d'un changement de formule via un nouveau Checkout, annule les autres
+ * abonnements actifs du même utilisateur pour éviter une double facturation.
+ * Ne touche qu'aux abonnements portant son user_id en metadata.
+ */
+function idc_stripe_cancel_other_subs(int $user_id, string $keep_subscription_id): void
+{
+    if ($keep_subscription_id === '') {
+        return;
+    }
+    $search = idc_stripe_request('GET', 'subscriptions/search?limit=10&query=' . rawurlencode("metadata['user_id']:'" . $user_id . "' AND status:'active'"));
+    if (is_wp_error($search)) {
+        return;
+    }
+    foreach ((array) ($search['data'] ?? []) as $sub) {
+        if (($sub['id'] ?? '') !== $keep_subscription_id) {
+            $done = idc_stripe_request('DELETE', 'subscriptions/' . rawurlencode($sub['id']));
+            idc_stripe_log_event('subscription.remplacée', $user_id, is_wp_error($done) ? 'erreur' : 'ok', 'sync',
+                'ancien abonnement annulé lors du changement de formule');
+        }
+    }
+}
+
+/* ---------------------------------------------------------------------- */
+/*  Synchronisation Stripe → WordPress (source de vérité : Stripe)         */
+/* ---------------------------------------------------------------------- */
+
+/**
+ * Synchronise un utilisateur depuis Stripe : abonnement actif le plus récent
+ * (par customer, sinon par metadata user_id) → plan, statut, période, ids.
+ * Retourne un court libellé de résultat.
+ */
+function idc_stripe_sync_user(int $user_id): string
+{
+    $customer = (string) get_user_meta($user_id, '_idc_stripe_customer_id', true);
+    $subs     = null;
+
+    if ($customer !== '') {
+        $subs = idc_stripe_request('GET', 'subscriptions?status=all&limit=10&customer=' . rawurlencode($customer));
+    }
+    // Repli : retrouver par metadata (customer absent côté WP, invalide ou
+    // provenant d'un autre environnement de test).
+    if ($subs === null || is_wp_error($subs) || empty($subs['data'])) {
+        $search = idc_stripe_request('GET', 'subscriptions/search?limit=10&query=' . rawurlencode("metadata['user_id']:'" . $user_id . "'"));
+        if (!is_wp_error($search)) {
+            $subs = $search;
+        }
+    }
+    if ($subs === null || is_wp_error($subs)) {
+        return is_wp_error($subs) ? 'erreur API : ' . $subs->get_error_message() : 'aucun identifiant client Stripe';
+    }
+
+    // Abonnement pertinent : actif/trialing/past_due le plus récent, sinon le plus récent tout court.
+    $active = null;
+    foreach ((array) ($subs['data'] ?? []) as $s) {
+        if (in_array($s['status'], ['active', 'trialing', 'past_due'], true)) {
+            if (!$active || $s['created'] > $active['created']) {
+                $active = $s;
+            }
+        }
+    }
+
+    if ($active) {
+        $price = (string) ($active['items']['data'][0]['price']['id'] ?? '');
+        $plan  = idc_stripe_plan_from_price($price) ?: sanitize_key($active['metadata']['plan'] ?? '');
+        if (!in_array($plan, ['silver', 'gold'], true)) {
+            return 'abonnement actif mais price inconnu';
+        }
+        idc_stripe_set_plan($user_id, $plan, [
+            'customer'     => (string) ($active['customer'] ?? ''),
+            'subscription' => (string) ($active['id'] ?? ''),
+        ]);
+        update_user_meta($user_id, '_idc_stripe_status', (string) $active['status']);
+        if ((string) $active['status'] === 'active') {
+            delete_user_meta($user_id, '_idc_stripe_past_due_since');
+        }
+        // current_period_end : au niveau abonnement (anciennes versions d'API)
+        // ou au niveau de l'item (versions récentes).
+        $period_end = (int) ($active['current_period_end'] ?? $active['items']['data'][0]['current_period_end'] ?? 0);
+        if ($period_end) {
+            update_user_meta($user_id, '_idc_stripe_period_end', gmdate('Y-m-d H:i:s', $period_end));
+        }
+        update_user_meta($user_id, '_idc_stripe_cancel_at_period_end', empty($active['cancel_at_period_end']) ? '0' : '1');
+        return 'plan ' . $plan . ' (' . $active['status'] . ')';
+    }
+
+    // Aucun abonnement actif : retour au plan gratuit si un plan payant traînait.
+    $plan_actuel = (string) get_user_meta($user_id, '_idc_plan', true);
+    if (in_array($plan_actuel, ['silver', 'gold'], true)) {
+        idc_stripe_set_plan($user_id, 'gratuit', []);
+        update_user_meta($user_id, '_idc_stripe_status', 'canceled');
+        delete_user_meta($user_id, '_idc_stripe_past_due_since');
+        return 'aucun abonnement actif → gratuit';
+    }
+    return 'aucun abonnement (inchangé)';
+}
+
+/** Synchronise tous les artisans concernés. Retourne un résumé [user_id => résultat]. */
+function idc_stripe_sync_all(): array
+{
+    if (!idc_stripe_ready()) {
+        return [];
+    }
+    $resultats = [];
+
+    // 1. Tous les utilisateurs ayant déjà un customer Stripe.
+    $ids = get_users(['meta_key' => '_idc_stripe_customer_id', 'fields' => 'ID']);
+
+    // 2. + les abonnements récents côté Stripe dont le user_id est en metadata
+    //    (rattrape les paiements dont ni le webhook ni le retour n'ont abouti).
+    $recents = idc_stripe_request('GET', 'subscriptions?status=all&limit=20');
+    if (!is_wp_error($recents)) {
+        foreach ((array) ($recents['data'] ?? []) as $s) {
+            $uid = (int) ($s['metadata']['user_id'] ?? 0);
+            if ($uid > 0) {
+                $ids[] = $uid;
+            }
+        }
+    }
+
+    foreach (array_unique(array_map('intval', $ids)) as $uid) {
+        if ($uid > 0 && get_userdata($uid)) {
+            $resultat = idc_stripe_sync_user($uid);
+            $resultats[$uid] = $resultat;
+            idc_stripe_log_event('sync', $uid, str_starts_with($resultat, 'erreur') ? 'erreur' : 'ok', 'sync', $resultat);
+        }
+    }
+    update_option('idc_stripe_last_sync', current_time('mysql'), false);
+    return $resultats;
+}
+
+/* Cron de rattrapage : réconcilie Stripe → WordPress même sans webhook
+   (indispensable en local, filet de sécurité en production). */
+add_action('idc_stripe_sync_cron', 'idc_stripe_sync_all');
+add_action('init', static function (): void {
+    if (idc_stripe_ready() && !wp_next_scheduled('idc_stripe_sync_cron')) {
+        wp_schedule_event(time() + 300, 'hourly', 'idc_stripe_sync_cron');
+    }
+});

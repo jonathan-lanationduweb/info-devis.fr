@@ -58,14 +58,22 @@ add_action('rest_api_init', static function (): void {
     /* Accueil, réglages, emails, SEO, paiements, sauvegardes */
     ida_route('/home', 'GET', 'ida_rest_home_get');
     ida_route('/home', 'POST', 'ida_rest_home_save');
+    ida_route('/home/carousel', 'GET', 'ida_rest_home_carousel_get');
+    ida_route('/home/carousel', 'POST', 'ida_rest_home_carousel_save');
     ida_route('/settings', 'GET', 'ida_rest_settings_get');
     ida_route('/settings', 'POST', 'ida_rest_settings_save');
     ida_route('/emails', 'GET', 'ida_rest_emails_get');
     ida_route('/emails', 'POST', 'ida_rest_emails_save');
     ida_route('/seo', 'GET', 'ida_rest_seo');
     ida_route('/payments', 'GET', 'ida_rest_payments');
+    ida_route('/payments/sync', 'POST', 'ida_rest_payments_sync');
+    ida_route('/automations', 'GET', 'ida_rest_automations');
+    ida_route('/automations/settings', 'POST', 'ida_rest_automations_settings');
+    ida_route('/automations/run', 'POST', 'ida_rest_automations_run');
     ida_route('/backups', 'GET', 'ida_rest_backups');
     ida_route('/backups', 'POST', 'ida_rest_backup_create');
+    ida_route('/backups/download', 'GET', 'ida_rest_backup_download');
+    ida_route('/backups', 'DELETE', 'ida_rest_backup_delete');
 });
 
 /* ---------------------------------------------------------------------- */

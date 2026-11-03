@@ -13,6 +13,15 @@ $idv_role    = $idv_logged ? ((array) wp_get_current_user()->roles)[0] ?? '' : '
 
 <div class="pt-32 pb-24">
 
+  <?php if (isset($_GET['abo']) && $_GET['abo'] === 'annule') : ?>
+    <!-- Retour de Stripe après annulation du paiement -->
+    <div class="max-w-7xl mx-auto px-8 mb-8">
+      <div role="status" style="background:#fdf1e3;color:#b45309;border:1px solid #f3ddc0;border-radius:12px;padding:14px 20px;font-size:0.95rem;">
+        Le paiement a été annulé — aucun montant n’a été débité. Vous pouvez choisir une formule quand vous le souhaitez.
+      </div>
+    </div>
+  <?php endif; ?>
+
   <!-- Hero -->
   <section class="max-w-7xl mx-auto px-8 mb-24">
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
