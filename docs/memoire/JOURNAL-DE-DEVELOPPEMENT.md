@@ -56,3 +56,31 @@ Tout le reste des lots ; en particulier, tant que A1 et B1 ne sont pas traités,
 3. Choix d'architecture admin (G1), périmètre du rôle gestionnaire (G2) — à étudier en LOT2 avec comparaison écrite avant toute modification.
 4. Devenir de l'application historique et de la base `infodevis` (G4), des comptes `artisan`/`vermont` (G5), de `page-d-exemple` et des brouillons (E2) — aucune suppression sans ton accord.
 5. Licence du code maison et attributions (G6).
+
+---
+
+## LOT1 — Clôture : traitement des risques critiques — 03/11/2026 (après-midi)
+
+**Demande du propriétaire :** finaliser les problèmes critiques avant le LOT2, sans push forcé ni suppression, et préparer l'architecture LOT2.
+
+### Git (vérifié)
+- Branche `audit/lot1` créée et poussée (`a606b45`, 34 commits) : 0 mention d'outil d'assistance (messages, auteurs, fichiers), aucun `.claude`, aucun secret.
+- Historique de `wordpress` réécrit **localement** pour retirer 23 lignes `Co-Authored-By` ; comparaison ligne à ligne : auteurs, emails, dates, committers et sujets **identiques** (aucune falsification d'auteur) ; contenu identique. Le distant `origin/wordpress` garde l'ancien historique tant que le push forcé n'est pas décidé.
+- Sauvegardes : bundle complet `git-historique-complet-2026-11-03.bundle` (vérifié), branche `backup/wordpress-historique-initial-2026-11-03` + tag local, `refs/original` conservés. Branches distantes découvertes : `secondaire` (ancienne appli, 5 commits), `troisieme`/`quatrieme` (doublons de `main`) — aucune trace d'outil. Détail : `docs/audit/etat-git.md`.
+- `.gitignore` vérifié par `git check-ignore` : `.claude/`, `.vscode/`, `CLAUDE.md`, `wp-config.php`, `.env`, `.htaccess`, `backups/`, `uploads/`, `node_modules/`, captures, `debug.log` → tous ignorés.
+
+### Corrections urgentes réalisées (chacune testée avant/après, non-régression sur 36 URL)
+| ID | Correction | Fichiers |
+|---|---|---|
+| V-001 | `.vscode/github-accounts.json` déplacé hors racine web (`sessionId` vide, `authenticated=false` : aucun jeton actif) ; fichiers cachés → 404 | `.htaccess` |
+| V-002 | énumération d'utilisateurs : `?author`, `?author_name`, `/author/<login>/` → 301 accueil pour les anonymes ; sitemap auteurs vidé et retiré de l'index | `info-devis-core/includes/security.php` |
+| V-003 | XML-RPC : aucune méthode exposée + refus Apache (403) | `security.php`, `.htaccess` |
+| V-004 | exécution PHP dans `uploads/` (démontrée « EXEC » → 403) | `wp-content/uploads/.htaccess` (nouveau) |
+| V-005 | fichiers de dev/doc servis (README, DEPLOY, `deploy/DEPLOY-WINSCP.md`, `.gitignore`, `package*.json`, `tailwind.config.js`, `node_modules/`, `*.md`) → 404 | `.htaccess` |
+Sauvegarde préalable des fichiers modifiés : `…\lot1-audit-2026-11-03-152748\avant-correctifs-urgents\`. Registre : `docs/securite/vulnerabilites-et-corrections.md` (V-001 → V-015).
+
+### Non réalisé volontairement
+Aucune suppression (ancienne appli, base `infodevis`, comptes `artisan`/`vermont`, contenus) ; aucun push forcé ; aucune suppression de branche ; aucun changement de domaine.
+
+### Préparation LOT2
+`docs/audit/lot2-proposition-architecture.md` : comparaison des 3 options (alias admin même WP / SPA séparée / même site + barrière amont) sur 12 critères, recommandation (C puis A après vérification hébergeur), cloisonnement du rôle `gestionnaire` par capacités, questions à trancher.

@@ -53,18 +53,37 @@ add_filter('wp_headers', static function (array $headers): array {
     unset($headers['X-Pingback']);
     return $headers;
 });
-add_filter('xmlrpc_methods', static function (array $methods): array {
-    unset($methods['pingback.ping'], $methods['pingback.extensions.getPingbacks']);
-    return $methods;
-});
+// Correctif LOT1 (03/11/2026) : `xmlrpc_enabled=false` ne coupe que les méthodes
+// authentifiées ; system.listMethods répondait encore. Aucune méthode n'est exposée
+// (le site n'utilise ni Jetpack ni client XML-RPC). Doublé d'un refus Apache dans .htaccess.
+add_filter('xmlrpc_methods', '__return_empty_array');
 
 /* ── Bloquer l'énumération des utilisateurs ────────────────────────────── */
-// ?author=N sur le front (redirige vers l'accueil au lieu de révéler le login).
-add_action('template_redirect', static function (): void {
-    if (!is_admin() && isset($_GET['author']) && !is_author()) {
+// Correctif LOT1 (03/11/2026) : l'ancienne garde (template_redirect + !is_author())
+// était devancée par la redirection canonique de WordPress, qui transformait
+// ?author=1 en /author/<login>/ et révélait l'identifiant de l'administrateur.
+// 1) ?author=N / ?author_name=… : traité dès parse_request (avant redirect_canonical).
+add_action('parse_request', static function (): void {
+    if (is_admin() || wp_doing_ajax() || is_user_logged_in()) {
+        return;
+    }
+    if (isset($_GET['author']) || isset($_GET['author_name'])) {
         wp_safe_redirect(home_url('/'), 301);
         exit;
     }
+});
+// 2) Archives d'auteur (/author/<login>/) : aucune archive publique — les
+//    identifiants de connexion n'ont pas à être devinables depuis le front.
+add_action('template_redirect', static function (): void {
+    if (is_author() && !is_user_logged_in()) {
+        wp_safe_redirect(home_url('/'), 301);
+        exit;
+    }
+}, 0);
+// 3) Sitemap Yoast : pas de sitemap des auteurs (il listait /author/<login>/).
+add_filter('wpseo_sitemap_exclude_author', '__return_empty_array');
+add_filter('wpseo_sitemap_index_links', static function (array $links): array {
+    return array_values(array_filter($links, static fn($l) => !str_contains((string) ($l['loc'] ?? ''), 'author-sitemap')));
 });
 // Endpoints REST d'utilisateurs fermés aux visiteurs non connectés.
 add_filter('rest_endpoints', static function (array $endpoints): array {

@@ -1,0 +1,16 @@
+# InfoDevis — correctif LOT1 (03/11/2026)
+# Le dossier des médias ne doit jamais exécuter de script : un fichier déposé
+# (même par un compte artisan disposant de upload_files) ne peut pas devenir
+# une porte d'entrée. Les images/PDF restent servis normalement.
+<FilesMatch "(?i)\.(php|php[0-9]|phtml|phar|pl|py|cgi|sh|htaccess)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+<IfModule mod_php.c>
+  php_flag engine off
+</IfModule>

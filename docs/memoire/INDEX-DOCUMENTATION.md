@@ -10,6 +10,9 @@ Mis à jour le 03/11/2026 (LOT1). Chemins relatifs à `C:\wamp64\www\info-devis.
 | `docs/audit/architecture-actuelle.md` | LOT1 | Architecture telle qu'exécutée (schémas Mermaid), flux, modèle de données, écarts doc/code |
 | `docs/audit/code-herite-et-inutilise.md` | LOT1 | Provenance (application historique → WordPress), fichiers hérités (preuves md5), code mort, doublons, licences |
 | `docs/audit/dette-technique.md` | LOT1 | Problèmes constatés par gravité, rattachés aux lots ; décisions à prendre |
+| `docs/audit/etat-git.md` | LOT1 | État Git réel (branches locales/distantes, réécriture des messages, sauvegardes, décisions en attente) |
+| `docs/audit/lot2-proposition-architecture.md` | LOT1→LOT2 | Comparaison des 3 architectures public/admin, recommandation, cloisonnement du rôle `gestionnaire`, questions à trancher |
+| `docs/securite/vulnerabilites-et-corrections.md` | LOT1→LOT3 | Registre des vulnérabilités (V-001…) avec reproduction, correction, vérification, statut |
 | `docs/memoire/JOURNAL-DE-DEVELOPPEMENT.md` | tous | Chronologie prouvée + journal par lot |
 | `docs/memoire/INDEX-DOCUMENTATION.md` | tous | Ce document |
 | *(à venir)* `docs/securite/*` | LOT3 | audit, vulnérabilités/corrections, tests, risques résiduels |
