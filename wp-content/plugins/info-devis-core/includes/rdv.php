@@ -283,6 +283,10 @@ function idc_rdv_demandes_recentes(int $client_id, int $fiche_id, int $jours = 7
 /* ── API créneaux d'une semaine (équivalent GET /api/creneaux/{id}) ─────── */
 function idc_ajax_creneaux(): void
 {
+    // LOT3 : endpoint public (nopriv) → limitation d'abus : 120 appels / 10 min / IP.
+    if (function_exists('idc_lp_hit') && idc_lp_hit('creneaux', idc_lp_ip(), 10 * MINUTE_IN_SECONDS) > 120) {
+        wp_send_json(['success' => false, 'error' => 'Trop de requêtes, réessayez dans quelques minutes.'], 429);
+    }
     $fiche_id = (int) ($_GET['fiche'] ?? 0);
     if (get_post_type($fiche_id) !== 'artisan' || get_post_status($fiche_id) !== 'publish') {
         wp_send_json(['success' => false, 'error' => 'Artisan introuvable'], 404);

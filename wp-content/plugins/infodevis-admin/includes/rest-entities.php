@@ -20,6 +20,32 @@ function ida_meta_keys(string $type): array
     ][$type] ?? [];
 }
 
+/**
+ * LOT3 : contrôle d'autorisation objet par objet. La capacité idc_manage ouvre
+ * l'API, mais chaque écriture vérifie en plus la capacité WordPress sur CE
+ * contenu (edit_post), comme le ferait wp-admin. Un gestionnaire sans
+ * edit_others_pages, par exemple, ne peut pas modifier une page via l'API.
+ */
+function ida_can_edit_object(WP_Post $post): bool
+{
+    return current_user_can('edit_post', $post->ID);
+}
+
+/** Identifiant d'utilisateur / de fiche référencé : doit exister, sinon ignoré. */
+function ida_validate_ref(string $key, string $value): ?string
+{
+    if ($value === '') {
+        return '';
+    }
+    if (in_array($key, ['user_id', 'client_user_id'], true)) {
+        return get_userdata((int) $value) ? (string) (int) $value : null;
+    }
+    if ($key === 'artisan_post_id') {
+        return get_post_type((int) $value) === 'artisan' ? (string) (int) $value : null;
+    }
+    return $value;
+}
+
 /** GET /item/{type}/{id} */
 function ida_rest_item_get(WP_REST_Request $req)
 {
@@ -28,6 +54,9 @@ function ida_rest_item_get(WP_REST_Request $req)
     $post      = get_post((int) $req['id']);
     if (!$post_type || !$post || $post->post_type !== $post_type) {
         return ida_error('Élément introuvable', 404);
+    }
+    if (!ida_can_edit_object($post)) {
+        return ida_error('Accès refusé à cet élément', 403);
     }
 
     $metas = [];
@@ -150,7 +179,12 @@ function ida_apply_item_payload(string $type, int $post_id, array $body)
 
     if (array_key_exists('thumbnail_id', $body)) {
         $thumb = (int) $body['thumbnail_id'];
-        $thumb > 0 ? set_post_thumbnail($post_id, $thumb) : delete_post_thumbnail($post_id);
+        // LOT3 : seul un média existant et non privé peut devenir image à la une.
+        if ($thumb > 0 && get_post_type($thumb) === 'attachment' && !get_post_meta($thumb, '_idc_private_document', true)) {
+            set_post_thumbnail($post_id, $thumb);
+        } elseif ($thumb <= 0) {
+            delete_post_thumbnail($post_id);
+        }
     }
 
     // Metas _idc_ (liste blanche par type + validation des énumérations).
@@ -176,6 +210,11 @@ function ida_apply_item_payload(string $type, int $post_id, array $body)
                     continue;
                 }
             } elseif (isset($checks[$key]) && $value !== '' && !isset($enums[$checks[$key]][$value])) {
+                continue;
+            }
+            // LOT3 : les références (compte, fiche) doivent exister.
+            $value = ida_validate_ref($key, $value);
+            if ($value === null) {
                 continue;
             }
             update_post_meta($post_id, '_idc_' . $key, $value);
@@ -244,6 +283,9 @@ function ida_rest_item_save(WP_REST_Request $req)
     if (!$post_type || !$post || $post->post_type !== $post_type) {
         return ida_error('Élément introuvable', 404);
     }
+    if (!ida_can_edit_object($post)) {
+        return ida_error('Accès refusé à cet élément', 403);
+    }
     $result = ida_apply_item_payload($type, $post->ID, (array) $req->get_json_params());
     if (is_wp_error($result)) {
         return $result;
@@ -293,6 +335,9 @@ function ida_rest_item_action(WP_REST_Request $req)
         return ida_error('Élément introuvable', 404);
     }
 
+    if (!ida_can_edit_object($post)) {
+        return ida_error('Accès refusé à cet élément', 403);
+    }
     $body   = (array) $req->get_json_params();
     $action = (string) ($body['action'] ?? '');
     $value  = (string) ($body['value'] ?? '');
@@ -327,7 +372,14 @@ function ida_rest_item_action(WP_REST_Request $req)
             if (is_wp_error($new_id)) {
                 return $new_id;
             }
+            // LOT3 : ne jamais dupliquer les liens de compte, l'état de vérification,
+            // les données Stripe ni les verrous d'édition (une copie n'est pas le compte).
+            $skip = ['_idc_user_id', '_idc_client_user_id', '_idc_siret_verified', '_idc_verification_status',
+                     '_idc_rating_avg', '_idc_rating_count', '_idc_rating_distribution', '_edit_lock', '_edit_last'];
             foreach (get_post_meta($post->ID) as $key => $values) {
+                if (in_array($key, $skip, true) || str_starts_with($key, '_idc_stripe')) {
+                    continue;
+                }
                 foreach ($values as $v) {
                     add_post_meta($new_id, $key, maybe_unserialize($v));
                 }

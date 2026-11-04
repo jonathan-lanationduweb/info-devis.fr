@@ -37,7 +37,9 @@ function ida_rest_list(WP_REST_Request $req)
         'post_status'    => $status === 'any' ? ['publish', 'draft', 'pending', 'future', 'private'] : $status,
         'posts_per_page' => $per_page,
         'paged'          => $page,
-        'orderby'        => (string) ($req->get_param('orderby') ?: 'date'),
+        // LOT3 : tri restreint à une liste blanche (WP_Query ignore déjà l'inconnu ; on l'explicite).
+        'orderby'        => in_array((string) $req->get_param('orderby'), ['date', 'title', 'modified', 'menu_order', 'ID'], true)
+            ? (string) $req->get_param('orderby') : 'date',
         'order'          => strtoupper((string) $req->get_param('order')) === 'ASC' ? 'ASC' : 'DESC',
     ];
 

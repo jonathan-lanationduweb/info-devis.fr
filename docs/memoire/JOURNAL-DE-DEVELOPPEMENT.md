@@ -108,3 +108,33 @@ Vérification d'email à l'inscription et suppression de la connexion automatiqu
 
 ### Données
 Comptes de test `qa.admin`, `qa.gestion`, `qa.artisan` créés pour les tests puis supprimés. Aucune autre donnée modifiée. Point de restauration : `C:\wamp64\backups-infodevis\lot2-avant-2026-11-03-160514\`.
+
+---
+
+## LOT3 — Sécurisation du code PHP, JavaScript et des API — 04/11/2026 (réalisé)
+
+**Préconditions** : point de restauration `C:\wamp64\backups-infodevis\lot3-avant-2026-11-03-165308\` (restauration testée : 29 tables, 96 posts, 3 users) ; Git propre sur `lot2/securisation-acces` ; **2FA de `jonathan` non activée** → signalé, aucune protection contournée, travaux menés avec des comptes de test ; aucun push, aucune réécriture d'historique.
+
+### Analysé (code réellement exécuté)
+55 appels `$wpdb` ; 40 handlers admin-post/AJAX (inventaire automatique nonce/auth/propriété + lecture des handlers sensibles : documents, messagerie, signature, RDV, avis, leads, fiche, blog, profil, Stripe, inscription, suppression de compte) ; 46 routes REST (dont le générique `/item/{type}`) ; 121 `echo` et tous les `$_GET` du thème ; redirections, fichiers/uploads, `unserialize`/`include` ; JavaScript admin (17 fichiers) et thème (6) ; exposition de l'API WordPress native.
+
+### Vulnérabilités confirmées et corrigées (registre V-012, V-019 → V-023)
+- `/item/{type}` : capacité par objet absente, références non validées, image à la une non vérifiée, duplication copiant compte/Stripe → corrigé.
+- Documents KYC listés par l'API médias → statut privé + filtres REST.
+- Erreurs PHP affichables aux visiteurs (`display_errors` du serveur) → forcé à 0 hors debug.
+- Journal de sécurité : perte d'entrées concurrentes → lecture non cachée.
+- Créneaux publics sans limitation → 429 après 120 appels / 10 min.
+- `orderby` des listes → liste blanche ; CSP complète émise en Report-Only.
+Vérifiés sans correction nécessaire : SQL, CSRF/IDOR des handlers, échappement du thème et de l'admin, redirections, uploads, `$_GET` du thème (V-014, V-024, V-025).
+
+### Tests
+Suite reproductible `tests/security/security-suite.php` : **97 contrôles, 97 réussis** (visiteur, client, artisan, gestionnaire, administrateur ; nonce, IDOR, rejeu, uploads, XSS stocké, rate-limits, permissions REST, médias privés, journal). Non-régression : site public (9 URL 200), matrice LOT2 inchangée, rôles v2, utilisateurs réels inchangés (`artisan`, `jonathan`, `vermont`).
+
+### Documentation
+`docs/securite/architecture-securite.md`, `tests-securite.md`, `risques-residuels.md`, registre mis à jour, ce journal.
+
+### Captures
+Aucune modification visible à l'écran dans ce lot (corrections d'API, d'en-têtes et de serveur) : pas de capture avant/après ; la sortie de la suite de tests fait foi.
+
+### Reste / décisions
+Push de la branche (non fait : autorisation requise) ; vérification d'email et connexion automatique (LOT6) ; CSP stricte (LOT10/15) ; voir `risques-residuels.md`.

@@ -120,6 +120,47 @@ add_filter('wpseo_sitemap_exclude_author', '__return_empty_array');
 add_filter('wpseo_sitemap_index_links', static function (array $links): array {
     return array_values(array_filter($links, static fn($l) => !str_contains((string) ($l['loc'] ?? ''), 'author-sitemap')));
 });
+/* ── LOT3 (04/11/2026) : erreurs PHP jamais affichées aux visiteurs ───────
+ * WordPress ne force display_errors=0 que pour AJAX/REST/XML-RPC quand WP_DEBUG
+ * est faux ; sur une page classique, le php.ini du serveur s'applique (WAMP :
+ * display_errors=On) et une simple notice révèle chemins et versions.
+ */
+if (!defined('WP_DEBUG') || !WP_DEBUG) {
+    @ini_set('display_errors', '0');
+    @ini_set('display_startup_errors', '0');
+}
+
+/* ── LOT3 : médiathèque REST — les justificatifs KYC n'y apparaissent jamais ──
+ * /wp-json/wp/v2/media liste les médias « inherit » sans parent lisible ; les
+ * documents privés (marqués _idc_private_document) en sont exclus, pour tout
+ * le monde (l'équipe les consulte par le visualiseur contrôlé idc_document_view).
+ */
+add_filter('rest_attachment_query', static function (array $args): array {
+    $args['meta_query'] = array_merge((array) ($args['meta_query'] ?? []), [[
+        'key'     => '_idc_private_document',
+        'compare' => 'NOT EXISTS',
+    ]]);
+    return $args;
+});
+add_filter('rest_prepare_attachment', static function ($response, $post) {
+    if (get_post_meta($post->ID, '_idc_private_document', true)) {
+        return new WP_Error('rest_forbidden', 'Document privé.', ['status' => 403]);
+    }
+    return $response;
+}, 10, 2);
+
+/* ── LOT3 : CSP en mode rapport (préparation d'une politique stricte) ────────
+ * La CSP active reste minimale (frame-ancestors / base-uri / object-src) ; une
+ * politique complète est émise en Report-Only pour mesurer, sans rien casser,
+ * ce que bloquerait son activation (LOT15 : passage en mode strict après tests).
+ */
+add_action('send_headers', static function (): void {
+    if (headers_sent()) {
+        return;
+    }
+    header("Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://js.stripe.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://www.google-analytics.com https://api.stripe.com; frame-src https://js.stripe.com https://checkout.stripe.com; form-action 'self' https://checkout.stripe.com; frame-ancestors 'self'; base-uri 'self'; object-src 'none'");
+}, 20);
+
 // Endpoints REST d'utilisateurs fermés aux visiteurs non connectés.
 add_filter('rest_endpoints', static function (array $endpoints): array {
     if (!is_user_logged_in()) {

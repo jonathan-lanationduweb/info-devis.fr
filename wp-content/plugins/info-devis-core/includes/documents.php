@@ -141,6 +141,10 @@ add_action('wp_ajax_idc_artisan_document_upload', static function (): void {
     }
     // Marque l'attachement comme non attaché à une URL publique visible.
     update_post_meta($aid, '_idc_private_document', 1);
+    // LOT3 : statut « private » → jamais listé par l'API médias ni par les requêtes publiques
+    // (défense en profondeur, en plus du filtre REST et du .htaccess du dossier privé).
+    wp_update_post(['ID' => $aid, 'post_status' => 'private']);
+    update_post_meta($aid, '_idc_private_document', 1);
 
     // Marque l'attachement comme privé et rattaché à la fiche (contrôle d'accès).
     update_post_meta($aid, '_idc_document_fiche', $fiche->ID);

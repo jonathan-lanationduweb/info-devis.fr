@@ -14,6 +14,10 @@ Mis à jour le 03/11/2026 (LOT1). Chemins relatifs à `C:\wamp64\www\info-devis.
 | `docs/audit/lot2-proposition-architecture.md` | LOT1→LOT2 | Comparaison des 3 architectures public/admin, recommandation, cloisonnement du rôle `gestionnaire`, questions à trancher |
 | `docs/securite/vulnerabilites-et-corrections.md` | LOT1→LOT3 | Registre des vulnérabilités (V-001…) avec reproduction, correction, vérification, statut |
 | `docs/securite/lot2-securisation-acces.md` | LOT2 | Ce qui a été construit (barrière amont, connexion équipe, 2FA, limitation des tentatives, cookies, rôles, hôte admin), tests, procédures, prérequis hébergement |
+| `docs/securite/architecture-securite.md` | LOT3 | Architecture de sécurité couche par couche (serveur, WordPress, API, données) avec le fichier responsable de chaque mesure |
+| `docs/securite/tests-securite.md` | LOT3 | Procédure d'exécution et couverture de la suite `tests/security/security-suite.php` (97 contrôles) |
+| `docs/securite/risques-residuels.md` | LOT3 | Ce qui reste exposé par construction, ce qui n'a pas été vérifié, et les réductions prévues |
+| `tests/security/security-suite.php` | LOT3 | Suite de tests de sécurité reproductible (CLI, local uniquement, données de test autonomes) |
 | `docs/memoire/INDEX-CAPTURES.md` | LOT2→LOT13 | Index des captures avant/après par lot |
 | `docs/memoire/JOURNAL-DE-DEVELOPPEMENT.md` | tous | Chronologie prouvée + journal par lot |
 | `docs/memoire/INDEX-DOCUMENTATION.md` | tous | Ce document |

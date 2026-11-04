@@ -97,6 +97,9 @@ function idc_lp_reset(string $scope, string $subject): void
 function idc_security_log(string $event, string $subject = '', string $detail = ''): void
 {
     $s   = idc_lp_settings();
+    // LOT3 : relecture systématique depuis la base (option non autoload, cache contourné)
+    // pour ne pas écraser les entrées écrites par une autre requête en parallèle.
+    wp_cache_delete('idc_security_log', 'options');
     $log = get_option('idc_security_log', []);
     if (!is_array($log)) {
         $log = [];
@@ -120,6 +123,7 @@ function idc_security_log(string $event, string $subject = '', string $detail = 
 /** Lecture (administrateurs) : entrées les plus récentes d'abord. */
 function idc_security_log_read(int $limit = 100): array
 {
+    wp_cache_delete('idc_security_log', 'options');
     $log = get_option('idc_security_log', []);
     $log = is_array($log) ? array_reverse($log) : [];
     return array_slice($log, 0, $limit);
