@@ -17,3 +17,13 @@ Règle : aucune capture ne doit montrer un mot de passe, une clé, un jeton ou u
 | `2026-11-03-lot2-admin-gestionnaire-reglages-refuses.png` | Accès direct `#/parametres` par un gestionnaire : refus (API 403) | accessible à tous les `idc_manage` |
 | `2026-11-03-lot2-admin-administrateur-dashboard.png` | Tableau de bord vu par un **administrateur** : « Réglages » + groupe « Administration WordPress » | — |
 | `2026-11-03-lot2-profil-two-factor-options.png` | Section « Two-Factor Options » du profil WordPress (activation TOTP / codes de secours) | — |
+
+## LOT4 — Fiabilisation des services externes (04/11/2026)
+
+Compte visible : `Capture LOT4` (administrateur de test, supprimé après la capture). Aucun secret à l'écran (états, dates et messages seulement).
+
+| Capture | Ce qu'elle montre | Avant (référence) |
+|---|---|---|
+| `2026-11-04-lot4-dashboard-etat-systeme-apres.png` | Tableau de bord administrateur : « État du système » avec un badge par service (Stripe, webhook, SIRET, SMTP, automatisations, base, pages, permaliens) et le bouton « Vérifier les services maintenant » | `2026-11-03-lot2-admin-administrateur-dashboard.png` : liste de 4 lignes OK/KO sans état réel ni détail |
+| `2026-11-04-lot4-dashboard-etat-systeme-details-apres.png` | Chaque service déplié : dernière réponse OK, dernière erreur datée, aide de dépannage | — |
+| `2026-11-04-lot4-dashboard-verification-services-apres.png` | Après le contrôle actif : l'API SIRET réelle a répondu HTTP 503 à cet instant → « À surveiller » avec le message, 0 fiche en attente, aucune validation automatique ; Stripe et SMTP OK | — |

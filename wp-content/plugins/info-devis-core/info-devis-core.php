@@ -556,6 +556,7 @@ require_once __DIR__ . '/includes/siret.php';
 require_once __DIR__ . '/includes/emails.php';
 require_once __DIR__ . '/includes/profil.php';
 require_once __DIR__ . '/includes/artisan-front.php';
+require_once __DIR__ . '/includes/services.php';   // LOT4 : état des services externes + HTTP résilient
 require_once __DIR__ . '/includes/security.php';
 require_once __DIR__ . '/includes/login-protection.php';
 require_once __DIR__ . '/includes/access-control.php';

@@ -104,6 +104,10 @@ add_action('rest_api_init', static function (): void {
     /* Sécurité (LOT2) : sessions, journal des événements sensibles */
     ida_route('/sessions/revoke-others', 'POST', 'ida_rest_sessions_revoke_others');
     ida_route('/security/log', 'GET', 'ida_rest_security_log', 'idc_view_sensitive_logs');
+
+    /* Services externes (LOT4) : état réel Stripe / SIRET / SMTP / cron / base (jamais de secret) */
+    ida_route('/services/status', 'GET', 'ida_rest_services_status');
+    ida_route('/services/check', 'POST', 'ida_rest_services_check', 'idc_run_automations');
 });
 
 /* ---------------------------------------------------------------------- */

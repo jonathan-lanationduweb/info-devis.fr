@@ -1,6 +1,6 @@
 # Index de la documentation — InfoDevis
 
-Mis à jour le 03/11/2026 (LOT1). Chemins relatifs à `C:\wamp64\www\info-devis.local\`. Les documents sont classés par usage ; la date est celle du fichier. Les documents antérieurs au 03/11/2026 peuvent contenir des affirmations périmées : les écarts connus sont listés dans `docs/audit/architecture-actuelle.md` §9.
+Mis à jour le 04/11/2026 (LOT4). Chemins relatifs à `C:\wamp64\www\info-devis.local\`. Les documents sont classés par usage ; la date est celle du fichier. Les documents antérieurs au 03/11/2026 peuvent contenir des affirmations périmées : les écarts connus sont listés dans `docs/audit/architecture-actuelle.md` §9.
 
 ## 1. Programme d'audit 2026 (lots numérotés)
 
@@ -18,13 +18,18 @@ Mis à jour le 03/11/2026 (LOT1). Chemins relatifs à `C:\wamp64\www\info-devis.
 | `docs/securite/tests-securite.md` | LOT3 | Procédure d'exécution et couverture de la suite `tests/security/security-suite.php` (97 contrôles) |
 | `docs/securite/risques-residuels.md` | LOT3 | Ce qui reste exposé par construction, ce qui n'a pas été vérifié, et les réductions prévues |
 | `tests/security/security-suite.php` | LOT3 | Suite de tests de sécurité reproductible (CLI, local uniquement, données de test autonomes) |
+| `docs/memoire/integrations-stripe-siret-emails.md` | LOT4 | Dossier pédagogique des intégrations : Stripe (Checkout, webhook, renouvellements, pannes), API SIRET (verdicts, indisponibilité, revérification), e-mails (journal, renvoi, anti-doublon) — schémas de séquence |
+| `docs/securite/secrets-et-rotation.md` | LOT4 | Inventaire des secrets par environnement, où ils ne sont jamais, procédure de rotation par service, quand et comment vérifier |
+| `docs/exploitation/depannage-services.md` | LOT4 | Dépannage Stripe / SIRET / e-mails / cron : symptômes, causes, actions, où sont les journaux |
+| `docs/securite/lot4-fiabilisation-services.md` | LOT4 | Rapport de clôture : ce qui fonctionne, ce qui a été corrigé, testé en réel vs simulé, reste à configurer, fichiers, risques |
+| `tests/integration/services-suite.php` | LOT4 | Suite de tests des services externes (52 contrôles [SIM]/[RÉEL]/[LOCAL], CLI, local uniquement, `--no-network`) |
 | `docs/memoire/INDEX-CAPTURES.md` | LOT2→LOT13 | Index des captures avant/après par lot |
 | `docs/memoire/JOURNAL-DE-DEVELOPPEMENT.md` | tous | Chronologie prouvée + journal par lot |
 | `docs/memoire/INDEX-DOCUMENTATION.md` | tous | Ce document |
 | *(à venir)* `docs/securite/*` | LOT3 | audit, vulnérabilités/corrections, tests, risques résiduels |
 | *(à venir)* `docs/memoire/INFODEVIS-DOSSIER-TECHNIQUE-COMPLET.md` | LOT12 | dossier technique du mémoire |
 | *(à venir)* `docs/memoire/captures/` + `INDEX-CAPTURES.md` | LOT13 | historique visuel |
-| *(à venir)* `docs/exploitation/GUIDE-COMPLET-INFODEVIS.md` | LOT14 | exploitation et dépannage |
+| *(à venir)* `docs/exploitation/GUIDE-COMPLET-INFODEVIS.md` | LOT14 | exploitation et dépannage (guide complet ; `depannage-services.md` en est la première brique) |
 
 ## 2. Projet et déploiement (racine)
 
@@ -77,8 +82,8 @@ Mis à jour le 03/11/2026 (LOT1). Chemins relatifs à `C:\wamp64\www\info-devis.
 | Document | Contenu |
 |---|---|
 | `docs/logique-matching.md` | algorithme de mise en relation |
-| `docs/stripe.md` | abonnements et webhook |
-| `docs/emails.md` | modèles et envoi |
+| `docs/stripe.md` | abonnements et webhook (note LOT4 : fiabilisation) |
+| `docs/emails.md` | modèles et envoi (note LOT4 : renvoi, anti-doublon) |
 | `docs/seo.md` | SEO (Yoast, données structurées, sitemap) |
 | `docs/maintenance.md` | sauvegardes et maintenance (15/07) |
 | `docs/preproduction-cron.md`, `docs/preproduction-urls.md` | cron système, URLs de production |

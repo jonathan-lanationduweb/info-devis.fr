@@ -1,4 +1,4 @@
-# Architecture de sécurité d'InfoDevis (état au 04/11/2026, après LOT1–LOT3)
+# Architecture de sécurité d'InfoDevis (état au 04/11/2026, après LOT1–LOT4)
 
 Ce document décrit **ce qui protège quoi**, couche par couche, avec le fichier responsable. Il est mis à jour à chaque lot.
 
@@ -80,3 +80,14 @@ flowchart TB
 
 ## 7. Vérification
 `tests/security/security-suite.php` (97 contrôles, voir `tests-securite.md`) + matrice de non-régression HTTP après chaque lot.
+
+## 8. Services externes (LOT4, 04/11/2026)
+| Mesure | Fichier | Détail |
+|---|---|---|
+| Secrets hors racine web | `wp-config.php` → `idv_env_local()` (local), `deploy/wp-config-prod.php` → `.env` (prod) | plus aucun littéral dans `wp-config.php` ; inventaire et rotation : `secrets-et-rotation.md` |
+| Appels sortants bornés | `info-devis-core/includes/services.php` (`idc_remote_request`) | délai 8-10 s, une nouvelle tentative sur erreur réseau / 5xx / 429 |
+| État par service | `services.php` (`idc_service_record`, `idc_services_overview`) | option `idc_services_status` ; tableau de bord « État du système » ; `GET /services/status` (équipe) ; `POST /services/check` (administrateurs, `idc_run_automations`) |
+| Webhook Stripe | `stripe.php` | signature HMAC + tolérance 5 min, idempotence avant traitement, 500 sur exception (relivraison), rejets journalisés (`stripe_webhook_rejected`), `Idempotency-Key` sur les POST |
+| SIRET | `siret.php` | Luhn local, cache 24 h, `api_indisponible` ≠ verdict, fiches en attente revérifiées chaque heure, jamais de validation sans réponse |
+| E-mails | `emails.php`, `infodevis-admin/includes/email-logs.php` | anti-doublon 10 min, session SMTP fermée après échec, journal + renvoi automatique espacé (backoff ×4, 3 tentatives) |
+| Vérification | `tests/integration/services-suite.php` | 52 contrôles [SIM]/[RÉEL]/[LOCAL], voir `tests-securite.md` §« Services externes » et `docs/memoire/integrations-stripe-siret-emails.md` |

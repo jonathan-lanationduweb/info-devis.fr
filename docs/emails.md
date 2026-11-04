@@ -4,7 +4,7 @@
 
 - Couche d'envoi : `wp_mail()` → **WP Mail SMTP** (constantes `WPMS_*` dans `wp-config.php`).
 - Local : Mailtrap sandbox (les emails sont capturés, rien ne part réellement).
-- Production : Brevo — créer la clé SMTP dans Brevo > SMTP & API puis remplacer host/port/user/pass dans `wp-config.php`.
+- Production : Brevo — créer la clé SMTP dans Brevo > SMTP & API puis renseigner `SMTP_*` dans le fichier `.env` (jamais dans `wp-config.php` ni dans Git ; en local `.env.local`, voir `docs/securite/secrets-et-rotation.md`).
 
 ## Modèles administrables (Info Devis → Emails)
 
@@ -30,6 +30,6 @@ Les 50 derniers envois (date, modèle, destinataire, statut envoyé/échec) sont
 
 ## À faire (V2)
 
-- File d'attente + renvoi automatique après échec (WP-Cron) — l'ancienne appli utilisait `queue_worker.php`.
+- ~~File d'attente + renvoi automatique après échec~~ : en place (journal `ida_email_logs`, renvoi toutes les 15 min, backoff ×4, 3 tentatives) ; fiabilisé au LOT4 (anti-doublon, session SMTP fermée après échec, renvois espacés) — voir `docs/memoire/integrations-stripe-siret-emails.md` §3.
 - Version HTML des modèles (actuellement texte, plus fiable en délivrabilité de départ).
 - Relances automatiques des demandes sans réponse (paramétrable).

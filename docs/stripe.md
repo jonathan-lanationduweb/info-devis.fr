@@ -2,7 +2,7 @@
 
 ## Configuration
 
-Clés définies dans `wp-config.php` uniquement (`IDC_STRIPE_PUBLIC`, `IDC_STRIPE_SECRET`, `IDC_STRIPE_PRICE_SILVER`, `IDC_STRIPE_PRICE_GOLD`, `IDC_STRIPE_WEBHOOK_SECRET`). **Actuellement en mode TEST.** La clé secrète n'apparaît jamais côté client ni dans les écrans d'admin.
+Constantes `IDC_STRIPE_PUBLIC`, `IDC_STRIPE_SECRET`, `IDC_STRIPE_PRICE_SILVER`, `IDC_STRIPE_PRICE_GOLD`, `IDC_STRIPE_WEBHOOK_SECRET` définies dans `wp-config.php` **à partir d’un fichier d’environnement hors racine web** (LOT4, 04/11/2026 : `.env.local` en local, `.env` en production — voir `docs/securite/secrets-et-rotation.md`). **Actuellement en mode TEST.** La clé secrète n'apparaît jamais côté client ni dans les écrans d'admin.
 
 ## Flux d'abonnement
 
@@ -31,3 +31,6 @@ Clés définies dans `wp-config.php` uniquement (`IDC_STRIPE_PUBLIC`, `IDC_STRIP
 2. Remplacer les clés par les clés **live** (rotation : les clés test ont transité par l'ancien `.env`).
 3. Déclarer l'endpoint webhook de production dans le dashboard Stripe (événements : `checkout.session.completed`, `invoice.payment_failed`, `customer.subscription.deleted`) et reporter le nouveau `whsec_…`.
 4. V2 : portail client Stripe (changement d'offre/annulation en self-service), historique des paiements dans l'espace artisan, factures.
+
+## Fiabilisation LOT4 (04/11/2026)
+Voir `docs/memoire/integrations-stripe-siret-emails.md` §1 (schémas) et `docs/exploitation/depannage-services.md` §1. En résumé : idempotence posée avant traitement et 500 sur exception (relivraison Stripe), rejets de signature journalisés, `Idempotency-Key` sur les POST, nouvelle tentative sur panne, état du service sur le tableau de bord, `invoice.paid` / `customer.subscription.updated` traités, synchronisation horaire comme filet de sécurité. Tests : `tests/integration/services-suite.php` (webhooks simulés signés + API réelle en mode test sans paiement).

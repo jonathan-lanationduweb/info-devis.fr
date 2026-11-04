@@ -138,3 +138,27 @@ Aucune modification visible à l'écran dans ce lot (corrections d'API, d'en-tê
 
 ### Reste / décisions
 Push de la branche (non fait : autorisation requise) ; vérification d'email et connexion automatique (LOT6) ; CSP stricte (LOT10/15) ; voir `risques-residuels.md`.
+
+## LOT4 — Fiabilisation des API, des secrets et des services externes — 04/11/2026 (réalisé)
+
+**Préconditions** : point de restauration `C:\wamp64\backups-infodevis\lot4-avant-2026-11-04-103353\` (restauration testée : 29 tables) ; branches `lot2/securisation-acces` et `lot3/securisation-code` vérifiées (0 fichier interdit, 0 motif de secret, 0 trailer d'outil) puis **poussées normalement** (autorisation donnée) ; aucun push forcé, aucune fusion, aucune réécriture ; **2FA de `jonathan` toujours inactive** → signalé, non contournée ; aucun paiement réel.
+
+### Analysé
+`stripe.php` (Checkout, retour, webhook, synchronisation, grâce), `siret.php`, `emails.php` + `email-logs.php` (journal, renvoi), `automations.php`, `wp-config.php` et `deploy/wp-config-prod.php` (secrets), routes REST d'état, tableau de bord. Conclusion : conception saine (signature HMAC, idempotence, synchronisation horaire, journal + renvoi des e-mails) mais sans gestion d'indisponibilité ni état visible, et secrets locaux en clair dans `wp-config.php`.
+
+### Réalisé
+- **Socle services** (`info-devis-core/includes/services.php`, nouveau) : `idc_remote_request` (délai, 1 nouvelle tentative sur erreur/5xx/429), `idc_service_record` + option `idc_services_status`, `idc_services_overview` (stripe, webhook, siret, smtp, cron, base) ; tableau de bord « État du système » réel (badge, détail, aide, dépliable) ; `GET /services/status` (équipe) ; `POST /services/check` (administrateurs : solde Stripe en lecture seule, SIRET de référence, connexion SMTP) ; journal de sécurité `services_checked`.
+- **Stripe** : identifiant d'événement posé avant traitement, `try/catch` → 500 (relivraison), rejets de signature journalisés + `stripe_webhook_rejected`, `Idempotency-Key` sur les POST, erreurs d'API journalisées et état du service, lecture non cachée des journaux.
+- **SIRET** : contrôle de format (Luhn + exception La Poste), cache 24 h des verdicts définitifs, statut `api_indisponible` distinct (WP_Error, 429, non-200, non-JSON), fiches marquées `_idc_siret_pending_check` et **revérifiées chaque heure**, verdict isolé (`idc_siret_verdict`), messages lisibles. Règle respectée : jamais de validation sans réponse.
+- **E-mails** : anti-doublon 10 min ; **bug réel corrigé** : connexion SMTP laissée ouverte après un refus → tous les envois suivants du processus échouaient (« nested MAIL command ») ; renvois espacés de 1 s ; détail SMTP ajouté au journal des échecs ; état SMTP par `wp_mail_succeeded`/`wp_mail_failed`.
+- **Secrets** : 9 valeurs sorties de `wp-config.php` vers `C:/wamp64/prive-infodevis/.env.local` (hors racine web, hors Git) via `idv_env_local()` ; production inchangée (`.env`). Aucune valeur affichée.
+- **Documentation** : `docs/memoire/integrations-stripe-siret-emails.md`, `docs/securite/secrets-et-rotation.md`, `docs/exploitation/depannage-services.md`, `docs/securite/lot4-fiabilisation-services.md` (clôture), registre V-026 → V-033, architecture §8, risques résiduels R14-R18, procédure de tests, index.
+
+### Tests
+`tests/integration/services-suite.php` : **52 contrôles — 51 réussis, 0 échoué, 1 ignoré** (dernière exécution : l'API publique n'a pas fourni de SIRET fermé ; le cas « entreprise cessée → ferme » a réussi en réel lors des exécutions précédentes). Réel : Stripe TEST (solde, session Checkout créée puis expirée, synchronisation), API SIRET (actif, inconnu, revérification), SMTP Mailtrap (envoi, renvoi), contrôle actif admin. Simulé : 11 webhooks signés, pannes Stripe (réseau, 503), pannes SIRET (réseau, 429, non-JSON), SMTP injoignable + renvoi. Non-régression : `security-suite.php` **97/97**, site public 200. Bugs trouvés par la suite et corrigés dans le lot : Luhn/La Poste, connexion SMTP après échec.
+
+### Captures
+`2026-11-04-lot4-dashboard-etat-systeme-apres.png` (tableau de bord : état réel des services) — voir `INDEX-CAPTURES.md`.
+
+### Reste / décisions
+Rotation des clés test/Mailtrap avant production (propriétaire des comptes) ; Stripe LIVE + endpoint webhook + Brevo + SPF/DKIM/DMARC au déploiement ; délivrabilité réelle non annoncée ; push de `lot4/integrations` (autorisation requise) ; 2FA de `jonathan`. **STOP après le LOT4** (LOT5 non commencé).

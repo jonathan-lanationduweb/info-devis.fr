@@ -37,15 +37,39 @@ function idc_stripe_request(string $method, string $endpoint, array $body = [])
     ];
     if ($body) {
         $args['body'] = http_build_query($body);
+        // Clé d'idempotence Stripe sur les écritures : un même appel rejoué (relance
+        // réseau) ne crée pas deux objets côté Stripe.
+        if ($method === 'POST') {
+            $args['headers']['Idempotency-Key'] = substr(hash('sha256', $endpoint . '|' . $args['body'] . '|' . (int) (time() / 60)), 0, 48);
+        }
     }
-    $response = wp_remote_request('https://api.stripe.com/v1/' . ltrim($endpoint, '/'), $args);
+    // LOT4 : délai borné + une nouvelle tentative sur erreur réseau / 5xx / 429 ;
+    // état du service mémorisé (sans secret) pour l'écran « État du système ».
+    $response = function_exists('idc_remote_request')
+        ? idc_remote_request('https://api.stripe.com/v1/' . ltrim($endpoint, '/'), $args, 1)
+        : wp_remote_request('https://api.stripe.com/v1/' . ltrim($endpoint, '/'), $args);
     if (is_wp_error($response)) {
+        idc_stripe_log_event('api', 0, 'erreur', 'api', $endpoint . ' : ' . $response->get_error_message());
+        if (function_exists('idc_service_record')) {
+            idc_service_record('stripe', false, 'réseau : ' . $response->get_error_message());
+        }
         return $response;
     }
     $data = json_decode(wp_remote_retrieve_body($response), true);
     $code = wp_remote_retrieve_response_code($response);
     if ($code >= 400) {
-        return new WP_Error('idc_stripe_api', $data['error']['message'] ?? ('Erreur Stripe HTTP ' . $code));
+        $msg = (string) ($data['error']['message'] ?? ('Erreur Stripe HTTP ' . $code));
+        // Les 4xx « métier » (objet introuvable, requête invalide) ne sont pas des pannes du service.
+        if (function_exists('idc_service_record')) {
+            idc_service_record('stripe', $code < 500 && $code !== 429 && $code !== 401, 'HTTP ' . $code . ' sur ' . $endpoint);
+        }
+        if (in_array($code, [401, 403, 429], true) || $code >= 500) {
+            idc_stripe_log_event('api', 0, 'erreur', 'api', $endpoint . ' : HTTP ' . $code . ' — ' . mb_substr($msg, 0, 100));
+        }
+        return new WP_Error('idc_stripe_api', $msg, ['status' => $code]);
+    }
+    if (function_exists('idc_service_record')) {
+        idc_service_record('stripe', true, $method . ' ' . $endpoint);
     }
     return $data;
 }
@@ -211,22 +235,42 @@ function idc_stripe_webhook(WP_REST_Request $request): WP_REST_Response
     $header  = $request->get_header('stripe-signature') ?: '';
 
     if (!idc_stripe_verify_signature($payload, $header)) {
+        // LOT4 : rejet journalisé (sans contenu) — un rejet répété signale un secret
+        // de webhook erroné ou une tentative d'injection d'événements.
+        idc_stripe_log_event('webhook', 0, 'erreur', 'webhook', 'signature invalide ou absente (' . ($header === '' ? 'sans en-tête' : 'en-tête présent') . ')');
+        if (function_exists('idc_service_record')) {
+            idc_service_record('stripe_webhook', false, 'signature invalide');
+        }
+        if (function_exists('idc_security_log')) {
+            idc_security_log('stripe_webhook_rejected', '', $header === '' ? 'sans signature' : 'signature invalide');
+        }
         return new WP_REST_Response(['error' => 'invalid signature'], 400);
     }
 
     $event = json_decode($payload, true);
     if (!is_array($event) || empty($event['id']) || empty($event['type'])) {
+        idc_stripe_log_event('webhook', 0, 'erreur', 'webhook', 'charge utile invalide');
         return new WP_REST_Response(['error' => 'invalid payload'], 400);
     }
+    if (function_exists('idc_service_record')) {
+        idc_service_record('stripe_webhook', true, $event['type']);
+    }
 
-    // Idempotence : un événement déjà traité est accepté sans effet.
+    // Idempotence : un événement déjà traité est accepté sans effet (relecture
+    // sans cache : Stripe peut livrer le même événement deux fois en parallèle).
+    wp_cache_delete('idc_stripe_events', 'options');
     $processed = get_option('idc_stripe_events', []);
     if (in_array($event['id'], $processed, true)) {
+        idc_stripe_log_event($event['type'], 0, 'ignoré', 'webhook', 'événement déjà traité (' . $event['id'] . ')');
         return new WP_REST_Response(['status' => 'already processed'], 200);
     }
+    // Marquage AVANT traitement : si Stripe relivre pendant le traitement, la copie est ignorée.
+    $processed[] = $event['id'];
+    update_option('idc_stripe_events', array_slice($processed, -200), false);
 
     $object = $event['data']['object'] ?? [];
 
+    try {
     switch ($event['type']) {
         case 'checkout.session.completed':
             $user_id = (int) ($object['metadata']['user_id'] ?? $object['client_reference_id'] ?? 0);
@@ -321,8 +365,15 @@ function idc_stripe_webhook(WP_REST_Request $request): WP_REST_Response
             break;
     }
 
-    $processed[] = $event['id'];
-    update_option('idc_stripe_events', array_slice($processed, -200), false);
+    } catch (Throwable $e) {
+        // Traitement interrompu : on retire la marque pour que Stripe relivre
+        // l'événement (réponse 500), et on journalise sans donnée sensible.
+        wp_cache_delete('idc_stripe_events', 'options');
+        $processed = array_values(array_diff((array) get_option('idc_stripe_events', []), [$event['id']]));
+        update_option('idc_stripe_events', $processed, false);
+        idc_stripe_log_event($event['type'], 0, 'erreur', 'webhook', 'exception : ' . mb_substr($e->getMessage(), 0, 120));
+        return new WP_REST_Response(['error' => 'processing failed'], 500);
+    }
 
     return new WP_REST_Response(['status' => 'ok'], 200);
 }
@@ -371,6 +422,7 @@ function idc_stripe_user_from_customer(string $customer_id): int
 /** Journalise un événement Stripe traité (webhook, retour Checkout, sync). */
 function idc_stripe_log_event(string $type, int $user_id, string $result, string $source, string $detail = ''): void
 {
+    wp_cache_delete('idc_stripe_event_log', 'options'); // LOT4 : écritures concurrentes (webhook + cron)
     $log   = (array) get_option('idc_stripe_event_log', []);
     $log[] = [
         'date'   => current_time('mysql'),

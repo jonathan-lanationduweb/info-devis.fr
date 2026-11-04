@@ -133,10 +133,22 @@ add_action('wp_mail_failed', static function (WP_Error $error): void {
     if (!empty($ida_current_log_id)) {
         $data    = (array) $error->get_error_data();
         $headers = $data['headers'] ?? [];
+        // LOT4 : PHPMailer résume souvent l'échec (« data not accepted ») ; on ajoute la
+        // réponse réelle du serveur SMTP (code + détail, ex. « 550 Too many emails »),
+        // indispensable pour le dépannage. Jamais d'identifiant dans ce détail.
+        $message = (string) $error->get_error_message();
+        global $phpmailer;
+        if ($phpmailer instanceof PHPMailer\PHPMailer\PHPMailer && $phpmailer->Mailer === 'smtp') {
+            $se = $phpmailer->getSMTPInstance()->getError();
+            $extra = trim((string) ($se['detail'] ?? ''));
+            if ($extra !== '' && !str_contains($message, $extra)) {
+                $message .= ' — serveur : ' . ($se['smtp_code'] ?? '') . ' ' . $extra;
+            }
+        }
         $wpdb->update(ida_email_logs_table(), [
             'status'         => 'failed',
             'error_code'     => substr((string) $error->get_error_code(), 0, 64),
-            'error_message'  => substr((string) $error->get_error_message(), 0, 2000),
+            'error_message'  => substr($message, 0, 2000),
             'failed_body'    => (string) ($data['message'] ?? ''),
             'failed_headers' => is_array($headers) ? implode("\n", $headers) : (string) $headers,
         ], ['id' => $ida_current_log_id]);
@@ -321,6 +333,9 @@ function ida_email_retry_run(): int
 
         $wpdb->update(ida_email_logs_table(), ['attempts' => $attempts + 1], ['id' => (int) $row['id']]);
 
+        if ($n > 0) {
+            sleep(1); // LOT4 : espace les renvois (les fournisseurs limitent le débit ; une rafale ferait tout échouer de nouveau)
+        }
         $GLOBALS['ida_retry_of'] = (int) $row['id'];
         $headers = array_filter(array_map('trim', explode("\n", (string) $row['failed_headers'])));
         $ok = wp_mail($row['recipient_email'], $row['subject'], (string) $row['failed_body'], $headers);

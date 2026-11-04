@@ -112,17 +112,23 @@ function ida_rest_dashboard(): array
         ];
     }, $recent);
 
-    /* Santé système (repris de l'écran « État du système ») */
-    $smtp_on   = defined('WPMS_ON') && WPMS_ON && defined('WPMS_SMTP_HOST');
-    $stripe_on = function_exists('idc_stripe_ready') && idc_stripe_ready();
+    /* Santé système — LOT4 : états RÉELS des services (derniers appels Stripe/SIRET/SMTP,
+       cron, base) et non plus de simples indicateurs de configuration. */
     $required  = ['accueil', 'trouver-un-artisan', 'devis', 'espace-membre', 'inscription', 'tarifs-pro', 'contact', 'mentions-legales', 'confidentialite', 'cgv'];
     $missing   = array_filter($required, static fn($slug) => !get_page_by_path($slug));
-    $health = [
-        ['label' => 'SMTP', 'ok' => $smtp_on],
-        ['label' => 'Stripe', 'ok' => $stripe_on],
-        ['label' => 'Pages obligatoires', 'ok' => empty($missing)],
-        ['label' => 'Permaliens', 'ok' => (bool) get_option('permalink_structure')],
-    ];
+    $health = [];
+    foreach (function_exists('idc_services_overview') ? idc_services_overview() : [] as $svc) {
+        $health[] = [
+            'key'    => $svc['key'],
+            'label'  => $svc['label'],
+            'ok'     => in_array($svc['state'], ['ok'], true),
+            'state'  => $svc['state'],            // ok | attention | erreur | inconnu | off
+            'detail' => $svc['detail'],
+            'help'   => $svc['help'],
+        ];
+    }
+    $health[] = ['key' => 'pages', 'label' => 'Pages obligatoires', 'ok' => empty($missing), 'state' => empty($missing) ? 'ok' : 'erreur', 'detail' => $missing ? 'manquantes : ' . implode(', ', $missing) : 'toutes présentes', 'help' => 'Recréer la page manquante avec le bon slug.'];
+    $health[] = ['key' => 'permalinks', 'label' => 'Permaliens', 'ok' => (bool) get_option('permalink_structure'), 'state' => get_option('permalink_structure') ? 'ok' : 'erreur', 'detail' => (string) (get_option('permalink_structure') ?: 'par défaut'), 'help' => 'Réglages → Permaliens → Enregistrer.'];
 
     return [
         'greeting' => [

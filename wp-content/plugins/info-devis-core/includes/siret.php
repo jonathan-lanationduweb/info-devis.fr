@@ -25,17 +25,83 @@ if (!defined('ABSPATH')) {
  *         statut : verifie | ferme | introuvable | api_indisponible
  *         etat   : A (actif) | C (cessé) | '' (inconnu)
  */
+/**
+ * Format d'un SIRET : 14 chiffres + clé de Luhn (exception documentée : les
+ * établissements de La Poste, SIREN 356000000, ne respectent pas Luhn).
+ */
+function idc_siret_valid_format(string $siret): bool
+{
+    if (!preg_match('/^\d{14}$/', $siret)) {
+        return false;
+    }
+    $sum = 0;
+    foreach (str_split(strrev($siret)) as $i => $d) {
+        $n = (int) $d;
+        if ($i % 2 === 1) {
+            $n *= 2;
+            if ($n > 9) {
+                $n -= 9;
+            }
+        }
+        $sum += $n;
+    }
+    if ($sum % 10 === 0) {
+        return true;
+    }
+    // Exception documentée : La Poste (SIREN 356000000). Ses établissements ne
+    // respectent pas Luhn ; la règle est « somme des chiffres multiple de 5 ».
+    // Le siège 35600000000048, lui, respecte Luhn (d'où le contrôle Luhn en premier).
+    return str_starts_with($siret, '356000000') && array_sum(array_map('intval', str_split($siret))) % 5 === 0;
+}
+
 function idc_siret_lookup(string $siret): array
 {
-    $response = wp_remote_get(
-        'https://recherche-entreprises.api.gouv.fr/search?q=' . rawurlencode($siret) . '&page=1&per_page=1',
-        ['timeout' => 8]
-    );
-    if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) {
-        return ['statut' => 'api_indisponible', 'company' => '', 'etat' => '', 'detail' => 'API injoignable'];
+    // LOT4 : contrôle local du format avant tout appel (pas d'appel inutile à l'API).
+    if (!idc_siret_valid_format($siret)) {
+        return ['statut' => 'invalide', 'company' => '', 'etat' => '', 'detail' => 'numéro SIRET invalide (format ou clé de contrôle)'];
+    }
+    // Cache 24 h des verdicts définitifs (même SIRET ressaisi, double enregistrement…).
+    $cache_key = 'idc_siret_' . $siret;
+    $cached = get_transient($cache_key);
+    if (is_array($cached) && !empty($cached['statut'])) {
+        return $cached;
     }
 
+    $url  = 'https://recherche-entreprises.api.gouv.fr/search?q=' . rawurlencode($siret) . '&page=1&per_page=1';
+    $args = ['timeout' => 8, 'headers' => ['Accept' => 'application/json']];
+    $response = function_exists('idc_remote_request') ? idc_remote_request($url, $args, 1) : wp_remote_get($url, $args);
+
+    $indispo = static function (string $why): array {
+        if (function_exists('idc_service_record')) {
+            idc_service_record('siret', false, $why);
+        }
+        return ['statut' => 'api_indisponible', 'company' => '', 'etat' => '', 'detail' => $why];
+    };
+    if (is_wp_error($response)) {
+        return $indispo('API injoignable : ' . $response->get_error_message());
+    }
+    $code = (int) wp_remote_retrieve_response_code($response);
+    if ($code === 429) {
+        return $indispo('API saturée (limite de requêtes atteinte), nouvel essai automatique plus tard');
+    }
+    if ($code !== 200) {
+        return $indispo('API en erreur (HTTP ' . $code . ')');
+    }
     $data = json_decode(wp_remote_retrieve_body($response), true);
+    if (!is_array($data) || !array_key_exists('results', $data)) {
+        return $indispo('réponse de l\'API inexploitable');
+    }
+    if (function_exists('idc_service_record')) {
+        idc_service_record('siret', true, 'recherche OK');
+    }
+    $verdict = idc_siret_verdict($siret, $data);
+    set_transient($cache_key, $verdict, DAY_IN_SECONDS);
+    return $verdict;
+}
+
+/** Interprétation de la réponse de l'API (séparée pour être testable sans réseau). */
+function idc_siret_verdict(string $siret, array $data): array
+{
     foreach ((array) ($data['results'] ?? []) as $result) {
         $siren = (string) ($result['siren'] ?? '');
         if (!$siren || !str_starts_with($siret, $siren)) {
@@ -89,8 +155,18 @@ function idc_siret_verify_on_save(int $post_id): void
 
     $verdict = idc_siret_lookup($siret);
     if ($verdict['statut'] === 'api_indisponible') {
-        return; // on ne change rien, retentera au prochain enregistrement
+        // LOT4 : rien n'est validé sans réponse de l'API. La fiche est marquée
+        // « à revérifier » : le cron horaire (idc_siret_retry_pending) réessaie,
+        // et l'écran « État du système » affiche le nombre de fiches en attente.
+        update_post_meta($post_id, '_idc_siret_pending_check', $siret);
+        update_post_meta($post_id, '_idc_siret_last_error', $verdict['detail']);
+        if (function_exists('idc_automation_log')) {
+            idc_automation_log('siret', get_the_title($post_id), 'erreur', $verdict['detail'] . ' — nouvel essai automatique');
+        }
+        return;
     }
+    delete_post_meta($post_id, '_idc_siret_pending_check');
+    delete_post_meta($post_id, '_idc_siret_last_error');
 
     update_post_meta($post_id, '_idc_siret_checked', $siret);
     update_post_meta($post_id, '_idc_siret_verified', $verdict['statut'] === 'verifie' ? '1' : '0');
@@ -201,3 +277,48 @@ add_action('init', static function (): void {
     }
     update_option('idc_badge_key_migrated', 1, false);
 }, 20);
+
+/* ── LOT4 : revérification automatique, messages, état ─────────────────── */
+
+/** Message compréhensible pour l'équipe à partir d'un verdict. */
+function idc_siret_human_message(array $verdict): string
+{
+    return match ($verdict['statut'] ?? '') {
+        'verifie'          => 'Entreprise active' . (!empty($verdict['company']) ? ' : ' . $verdict['company'] : ''),
+        'ferme'            => 'Entreprise ou établissement fermé' . (!empty($verdict['company']) ? ' (' . $verdict['company'] . ')' : '') . ' — validation manuelle requise',
+        'introuvable'      => 'SIRET inconnu de l\'API officielle — vérifier la saisie ou demander un justificatif',
+        'invalide'         => 'Numéro SIRET invalide (14 chiffres attendus, clé de contrôle incorrecte)',
+        'api_indisponible' => 'Service de vérification indisponible pour le moment — nouvel essai automatique, aucune validation sans réponse',
+        default            => 'Vérification non effectuée',
+    };
+}
+
+/** Fiches en attente de vérification (API indisponible lors de l'enregistrement). */
+function idc_siret_pending_count(): int
+{
+    return count(get_posts(['post_type' => 'artisan', 'post_status' => 'any', 'numberposts' => -1, 'fields' => 'ids', 'meta_key' => '_idc_siret_pending_check']));
+}
+
+/** Revérifie (max 20 par passage) les fiches marquées en attente. Appelé par le cron horaire. */
+function idc_siret_retry_pending(): int
+{
+    $ids = get_posts(['post_type' => 'artisan', 'post_status' => 'any', 'numberposts' => 20, 'fields' => 'ids', 'meta_key' => '_idc_siret_pending_check']);
+    $n = 0;
+    foreach ($ids as $id) {
+        $siret = (string) get_post_meta($id, '_idc_siret_pending_check', true);
+        if (!idc_siret_valid_format($siret)) {
+            delete_post_meta($id, '_idc_siret_pending_check');
+            continue;
+        }
+        delete_post_meta($id, '_idc_siret_checked'); // force la vérification
+        idc_siret_verify_on_save((int) $id);
+        if (!get_post_meta($id, '_idc_siret_pending_check', true)) {
+            $n++;
+        }
+    }
+    if (function_exists('idc_automation_log') && $ids) {
+        idc_automation_log('siret', count($ids) . ' fiche(s) en attente', $n === count($ids) ? 'ok' : 'erreur', $n . ' revérifiée(s)');
+    }
+    return $n;
+}
+add_action('idc_automations_cron', 'idc_siret_retry_pending', 15);

@@ -270,13 +270,30 @@ function idc_send_mail(string $template_key, string $to, array $vars = [], array
     $subject = strtr(strtr($tpl['subject'], idc_email_var_aliases()), $vars);
     $body    = strtr(strtr($tpl['body'], idc_email_var_aliases()), $vars);
 
+    // LOT4 : anti-doublon. Le même message (modèle + destinataire + contenu) ne
+    // part qu'une fois par fenêtre de 10 minutes — protège contre les déclencheurs
+    // redondants (webhook Stripe + confirmation au retour, double enregistrement,
+    // relivraison d'événement). Un contenu différent (autre demande, autre RDV) passe.
+    $dedupe_key = 'idc_mail_' . substr(hash('sha256', $template_key . '|' . strtolower($to) . '|' . $subject . '|' . $body), 0, 32);
+    if (get_transient($dedupe_key)) {
+        if (function_exists('idc_automation_log')) {
+            idc_automation_log('emails', $template_key . ' → ' . $to, 'ignoré', 'doublon évité (même message < 10 min)');
+        }
+        return false;
+    }
+    set_transient($dedupe_key, 1, 10 * MINUTE_IN_SECONDS);
+
     // Contexte lu par le journal d'emails (InfoDevis Admin).
     $GLOBALS['idc_current_mail_template'] = $template_key;
     $GLOBALS['idc_current_mail_related']  = $related;
     $sent = wp_mail($to, $subject, $body);
     unset($GLOBALS['idc_current_mail_template'], $GLOBALS['idc_current_mail_related']);
+    if (!$sent) {
+        delete_transient($dedupe_key); // un échec ne doit pas bloquer une nouvelle tentative légitime
+    }
 
     // Journal (sans corps de message ni donnée sensible).
+    wp_cache_delete('idc_email_log', 'options');
     $log   = get_option('idc_email_log', []);
     $log[] = [
         'date'     => current_time('mysql'),
@@ -352,3 +369,24 @@ add_action('updated_post_meta', static function (int $meta_id, int $post_id, str
         ], ['type' => 'artisan', 'id' => $post_id]);
     }
 }, 10, 4);
+
+/* ── LOT4 (04/11/2026) : connexion SMTP assainie après un échec ─────────────
+ * Constat (test réel Mailtrap) : quand le serveur refuse la commande DATA
+ * (ex. 550 « trop d'e-mails »), PHPMailer lève une exception AVANT de fermer
+ * la connexion. WordPress réutilisant le même objet $phpmailer pour tout le
+ * processus, chaque envoi suivant repart sur une transaction SMTP restée
+ * ouverte et échoue en 0,1 s (« 503 nested MAIL command »). Un seul refus
+ * faisait donc échouer tous les e-mails d'une même demande (client + artisan
+ * + admin). Remède : fermer proprement la session SMTP après tout échec ; le
+ * prochain envoi rouvre une connexion saine.
+ */
+add_action('wp_mail_failed', static function (): void {
+    global $phpmailer;
+    if ($phpmailer instanceof PHPMailer\PHPMailer\PHPMailer && $phpmailer->Mailer === 'smtp') {
+        try {
+            $phpmailer->smtpClose();
+        } catch (Throwable $e) {
+            // La fermeture est un nettoyage : elle ne doit jamais masquer l'erreur initiale.
+        }
+    }
+}, 999); // après les journaux (priorité 10) qui lisent encore le détail SMTP
