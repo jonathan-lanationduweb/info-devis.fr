@@ -332,10 +332,18 @@ add_action('wp_ajax_idc_rdv_creer', static function (): void {
     }
 
     // Le créneau doit être réellement proposé (recalcul serveur sur SA semaine).
+    // LOT5 : verrou par fiche entre la vérification et l'insertion → deux clients (ou un
+    // double clic) ne réservent plus le même créneau ; vérification explicite du créneau pris.
     [$slot_date, $slot_heure] = explode(' ', $slot);
+    $lock = 'rdv_' . $fiche_id;
+    if (function_exists('idc_lock') && !idc_lock($lock, 5)) {
+        wp_send_json(['success' => false, 'error' => 'Réservation en cours, merci de réessayer dans un instant.'], 409);
+    }
+    $release = static function () use ($lock): void { if (function_exists('idc_unlock')) { idc_unlock($lock); } };
     $monday = (new DateTimeImmutable($slot_date, wp_timezone()))->modify('monday this week')->format('Y-m-d');
     $slots  = idc_rdv_slots_semaine($fiche_id, $monday);
-    if (!in_array($slot_heure, $slots[$slot_date] ?? [], true)) {
+    if (!in_array($slot_heure, $slots[$slot_date] ?? [], true) || !empty(idc_rdv_occupes($fiche_id)[$slot])) {
+        $release();
         wp_send_json(['success' => false, 'error' => 'Ce créneau vient d\'être réservé ou n\'est plus disponible — choisissez-en un autre.'], 409);
     }
 
@@ -347,6 +355,7 @@ add_action('wp_ajax_idc_rdv_creer', static function (): void {
         'post_content' => sanitize_textarea_field(wp_unslash($_POST['description'] ?? '')),
     ], true);
     if (is_wp_error($post_id)) {
+        $release();
         wp_send_json(['success' => false, 'error' => 'Erreur interne, merci de réessayer.'], 500);
     }
     foreach ([
@@ -363,9 +372,17 @@ add_action('wp_ajax_idc_rdv_creer', static function (): void {
             update_post_meta($post_id, '_idc_' . $key, $value);
         }
     }
+    $release(); // le créneau est maintenant occupé en base : le verrou peut être rendu
     if (!empty($_POST['devis_id'])) {
         $devis_id = (int) $_POST['devis_id'];
-        if (get_post_type($devis_id) === 'demande_devis' && (int) get_post_field('post_author', $devis_id) === (int) $user->ID) {
+        // LOT5 : propriété de la demande = compte lié OU email de contact (règle commune),
+        // l'auteur WordPress valant 0 pour une demande déposée sans connexion.
+        $owns = get_post_type($devis_id) === 'demande_devis' && (
+            (int) get_post_meta($devis_id, '_idc_client_user_id', true) === (int) $user->ID
+            || strtolower((string) get_post_meta($devis_id, '_idc_contact_email', true)) === strtolower($user->user_email)
+            || (int) get_post_field('post_author', $devis_id) === (int) $user->ID
+        );
+        if ($owns) {
             update_post_meta($post_id, '_idc_devis_id', (string) $devis_id);
         }
     }
@@ -468,11 +485,23 @@ add_action('admin_post_idc_rdv_create', static function (): void {
         $fail('erreur');
     }
 
+    // Anti-spam : même règle que le parcours AJAX (3 demandes / 7 jours / artisan).
+    if (idc_rdv_demandes_recentes((int) $user->ID, $fiche_id) >= 3) {
+        $fail('creneau');
+    }
+
     // Le créneau doit être réellement proposé (recalcul serveur : passé, délai,
     // indispos, double réservation et plafond sont re-vérifiés ici).
+    // LOT5 : verrou par fiche entre la vérification et l'insertion (double réservation).
     [$slot_date, $slot_heure] = explode(' ', $slot);
+    $lock = 'rdv_' . $fiche_id;
+    if (function_exists('idc_lock') && !idc_lock($lock, 5)) {
+        $fail('creneau');
+    }
+    $release = static function () use ($lock): void { if (function_exists('idc_unlock')) { idc_unlock($lock); } };
     $slots = idc_rdv_slots($fiche_id);
-    if (!in_array($slot_heure, $slots[$slot_date] ?? [], true)) {
+    if (!in_array($slot_heure, $slots[$slot_date] ?? [], true) || !empty(idc_rdv_occupes($fiche_id)[$slot])) {
+        $release();
         $fail('creneau');
     }
 
@@ -484,6 +513,7 @@ add_action('admin_post_idc_rdv_create', static function (): void {
         'post_content' => $motif,
     ], true);
     if (is_wp_error($post_id)) {
+        $release();
         $fail('erreur');
     }
     foreach ([
@@ -495,6 +525,7 @@ add_action('admin_post_idc_rdv_create', static function (): void {
     ] as $key => $value) {
         update_post_meta($post_id, '_idc_' . $key, $value);
     }
+    $release();
 
     // Notifications : artisan (nouvelle demande de RDV) + client (récapitulatif).
     $artisan_user = get_userdata((int) get_post_meta($fiche_id, '_idc_user_id', true));

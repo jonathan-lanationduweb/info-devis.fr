@@ -162,3 +162,37 @@ Push de la branche (non fait : autorisation requise) ; vérification d'email et 
 
 ### Reste / décisions
 Rotation des clés test/Mailtrap avant production (propriétaire des comptes) ; Stripe LIVE + endpoint webhook + Brevo + SPF/DKIM/DMARC au déploiement ; délivrabilité réelle non annoncée ; push de `lot4/integrations` (autorisation requise) ; 2FA de `jonathan`. **STOP après le LOT4** (LOT5 non commencé).
+
+## LOT5 — Fiabilisation de la base de données et des données métier — 04/11/2026 (réalisé)
+
+**Préconditions** : `lot4/integrations` vérifiée (0 secret, 0 fichier privé, 0 donnée personnelle réelle hors e-mail de l'administrateur, 0 trailer d'outil) puis **poussée normalement** (autorisation donnée) ; point de restauration `C:\wamp64\backups-infodevis\lot5-avant-2026-11-04-112421\` (bases `wordpress` et `infodevis`, config, dossier privé, extensions, uploads ; restauration testée sur deux bases temporaires : 29 + 46 tables, comptages identiques) ; aucune fusion, aucun push forcé, aucune réécriture ; 2FA de `jonathan` non contournée ; base historique et ancienne application intactes.
+
+### Analysé
+Structure réelle (29 tables, types de contenus, 60 clés de métadonnées, 5 tables maison), requêtes d'intégrité (orphelins, doublons, cohérence plans/vérification/notes), lecture du code des transitions (demandes, RDV, avis, vérification, abonnements), des écritures concurrentes (double soumission, double réservation, double avis, double signature, cron), des suppressions de comptes, des listes admin et des pages publiques (mesures avant/après), des sauvegardes.
+
+### Anomalies réelles identifiées
+- **Moteur** : 28 tables sur 29 en MyISAM (aucune transaction, verrous de table).
+- **Données** : 4 notifications orphelines (comptes de test supprimés par les suites) ; fiches #6 et #8 publiées avec vérification « pending » ; fiche #7 en plan Silver sans aucun abonnement Stripe (compte sans plan) ; fiches #6 et #7 affichant 5/5 (1 avis) sans aucun avis en base ; fiche #8 liée au compte administrateur `jonathan` (signalée, non modifiée).
+- **Code** : SIRET jamais vérifié à l'inscription ; doubles réservations / avis / signatures / demandes possibles en simultané ; statuts de demande sans règle ; artisan non publié ou non notifié pouvant répondre ; suppression de compte laissant des orphelins ; duplication copiant référence et historique ; cron exécutable en double ; journal des automatisations perdant des entrées ; compteurs de vues non atomiques ; rattachement client par auteur WordPress (messages non lus, RDV ↔ devis) ; sauvegarde non vérifiée.
+
+### Réalisé
+- Conversion **InnoDB** de toutes les tables (sauvegarde préalable, comptages et `CHECK TABLE` OK).
+- Nouveau module `info-devis-core/includes/integrity.php` : verrous courts MySQL (`idc_lock`), référence unique, compteur atomique, **`idc_demande_set_status`** (transitions + invariants + journal), nettoyage à la suppression d'un compte (`deleted_user`) et d'un contenu (`deleted_post`), **contrôle de cohérence** `idc_integrity_check` (16 contrôles, réparations sûres journalisées).
+- Corrections ciblées : `front.php` (limite IP atomique, référence, statut), `rdv.php` (verrou, créneau pris, anti-spam, rattachement devis), `avis.php` (verrou), `signature.php` (verrou + index unique, version 1.1), `artisan-front.php` (notifiés seulement, fiche publiée, demande ouverte), `inscription.php` (SIRET après métas), `messages.php` (non lus), `automations.php` (verrou, journal), `stripe.php` (plan payant sans client → gratuit, fiche alignée), thème (vues atomiques).
+- Back-office : `rest-entities.php` (duplication sans historique, Kanban via la voie officielle, publication d'une fiche = validation, un compte ↔ une fiche), `rest-settings.php` (sauvegarde vérifiée + `MANIFEST.json` + drapeau), `rest-data.php` (`GET /integrity`, `POST /integrity/repair`), `rest-dashboard.php` (ligne « Cohérence des données »).
+- **Réparation des données réelles** (après sauvegarde) : 4 notifications supprimées ; fiches #6 et #8 validées (SIRET vérifié, déjà publiées : aucun e-mail déclenché) ; fiche #7 et compte #6 ramenés à « gratuit » ; notes recalculées (0 avis). Signalement restant : fiche #8 ↔ compte administrateur.
+
+### Tests
+`tests/integration/data-suite.php` : **58 contrôles, 58 réussis** (7 scénarios de concurrence réelle en processus parallèles : 3 demandes → 1, 2 réponses → 1, 3 RDV → 1, 2 avis → 1, 3 signatures → 1, 2 crons → 1, plus les suppressions, permissions, Stripe simulé, sauvegarde vérifiée). Non-régression : `security-suite.php` **97/97**, `services-suite.php` **52/52**. Deux restaurations réelles testées (mysqldump des deux bases ; dump applicatif : tables, posts, postmeta, users identiques, contenus des posts identiques).
+
+### Performances
+Mesurées avant/après (`scratchpad/lot5/bench.php`) : écrans admin de 19 à 145 ms et 4 à 59 requêtes SQL, fonctions métier < 35 ms ; pages publiques 0,7 à 1,7 s **dont ≈ 0,3 s pour un fichier statique et 1,3 s pour `/wp-json/`** → le temps vient de l'environnement WAMP (démarrage de WordPress), pas des requêtes du site (33 à 51 requêtes, ≈ 80 ms de SQL par page). Aucune optimisation de requête n'était justifiée ; seul le compteur de vues (écriture à chaque affichage) a été rendu atomique. Après conversion InnoDB : écrans admin 1,5 à 2 fois plus rapides (tableau de bord 145 → 98 ms, liste artisans 57 → 32 ms) et pages publiques 1,1-1,7 s → 0,6-0,8 s, gain dû au moteur et pour partie à la variance de WAMP (voir rapport).
+
+### Documentation
+`docs/memoire/base-de-donnees.md` (architecture, dictionnaire, ER et transitions en Mermaid, règles métier, contrôle de cohérence), `docs/exploitation/sauvegarde-restauration.md`, `docs/securite/lot5-fiabilisation-donnees.md` (clôture), registre V-034 → V-043, architecture §9, risques R19-R23, procédure de tests, index, ce journal, captures.
+
+### Captures
+`2026-11-04-lot5-dashboard-coherence-donnees-apres.png` (tableau de bord : ligne « Cohérence des données »).
+
+### Reste / décisions
+Fiche #8 (compte administrateur) ; sauvegarde de fichiers et cron `mysqldump` en production ; push de `lot5/donnees` (autorisation requise). **STOP après le LOT5** (LOT6 non commencé).

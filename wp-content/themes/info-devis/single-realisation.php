@@ -14,8 +14,12 @@ while (have_posts()) :
 
     // Compteur de vues (hors admin).
     if (!current_user_can('manage_options')) {
-        $idv_views = (int) get_post_meta($idv_id, '_idc_vues', true) + 1;
-        update_post_meta($idv_id, '_idc_vues', $idv_views);
+        // LOT5 : incrément atomique en une requête (plus de lecture puis écriture).
+        $idv_views = function_exists('idc_increment_post_views') ? idc_increment_post_views($idv_id)
+            : (int) get_post_meta($idv_id, '_idc_vues', true) + 1;
+        if (!function_exists('idc_increment_post_views')) {
+            update_post_meta($idv_id, '_idc_vues', $idv_views);
+        }
     } else {
         $idv_views = (int) get_post_meta($idv_id, '_idc_vues', true);
     }

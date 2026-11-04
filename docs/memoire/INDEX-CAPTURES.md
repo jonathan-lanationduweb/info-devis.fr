@@ -27,3 +27,11 @@ Compte visible : `Capture LOT4` (administrateur de test, supprimé après la cap
 | `2026-11-04-lot4-dashboard-etat-systeme-apres.png` | Tableau de bord administrateur : « État du système » avec un badge par service (Stripe, webhook, SIRET, SMTP, automatisations, base, pages, permaliens) et le bouton « Vérifier les services maintenant » | `2026-11-03-lot2-admin-administrateur-dashboard.png` : liste de 4 lignes OK/KO sans état réel ni détail |
 | `2026-11-04-lot4-dashboard-etat-systeme-details-apres.png` | Chaque service déplié : dernière réponse OK, dernière erreur datée, aide de dépannage | — |
 | `2026-11-04-lot4-dashboard-verification-services-apres.png` | Après le contrôle actif : l'API SIRET réelle a répondu HTTP 503 à cet instant → « À surveiller » avec le message, 0 fiche en attente, aucune validation automatique ; Stripe et SMTP OK | — |
+
+## LOT5 — Fiabilisation des données (04/11/2026)
+
+Compte visible : `Capture LOT5` (administrateur de test, supprimé après la capture). Aucune donnée personnelle ni secret à l'écran.
+
+| Capture | Ce qu'elle montre | Avant (référence) |
+|---|---|---|
+| `2026-11-04-lot5-dashboard-coherence-donnees-apres.png` | Tableau de bord : nouvelle ligne « Cohérence des données » dans « État du système » (aucune anomalie réparable restante ; signalement de la fiche #8 à traiter à la main) | `2026-11-04-lot4-dashboard-etat-systeme-apres.png` : pas de contrôle de cohérence |

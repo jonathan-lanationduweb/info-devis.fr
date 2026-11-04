@@ -663,11 +663,18 @@ function ida_rest_backups(): array
             } elseif (strtolower(pathinfo($entry, PATHINFO_EXTENSION)) === 'sql') {
                 $sql_rel = $entry;
             }
+            // LOT5 : état de vérification lu dans le manifeste écrit à la création.
+            $verified = null;
+            if (is_dir($path) && is_readable($path . '/MANIFEST.json')) {
+                $m = json_decode((string) file_get_contents($path . '/MANIFEST.json'), true);
+                $verified = is_array($m) ? (bool) ($m['verifie'] ?? false) : null;
+            }
             $items[] = [
-                'name' => $entry,
-                'date' => date_i18n('d/m/Y H:i', (int) @filemtime($path)),
-                'size' => size_format($size),
-                'file' => $sql_rel, // à passer à /backups/download
+                'name'     => $entry,
+                'date'     => date_i18n('d/m/Y H:i', (int) @filemtime($path)),
+                'size'     => size_format($size),
+                'file'     => $sql_rel, // à passer à /backups/download
+                'verified' => $verified, // true/false, null = sauvegarde antérieure au LOT5 (non vérifiée)
             ];
         }
     }
@@ -777,5 +784,52 @@ function ida_rest_backup_create()
     fwrite($fh, "SET FOREIGN_KEY_CHECKS=1;\n");
     fclose($fh);
 
-    return ['ok' => true, 'file' => basename($dir) . '/' . basename($file), 'size' => size_format((int) filesize($file))];
+    // LOT5 : la sauvegarde est VÉRIFIÉE avant d'être annoncée : nombre de lignes
+    // écrites par table comparé au nombre de lignes en base, empreinte SHA-256,
+    // manifeste à côté du dump (exploitable sans l'application).
+    $expected = [];
+    foreach ($tables as $table) {
+        $expected[$table] = (int) $wpdb->get_var('SELECT COUNT(*) FROM `' . $table . '`');
+    }
+    $written = [];
+    $h = fopen($file, 'r');
+    while ($h && ($line = fgets($h)) !== false) {
+        if (strncmp($line, 'INSERT INTO `', 13) === 0) {
+            $t = substr($line, 13, strpos($line, '`', 13) - 13);
+            $written[$t] = ($written[$t] ?? 0) + 1;
+        }
+    }
+    if ($h) {
+        fclose($h);
+    }
+    $diff = [];
+    foreach ($expected as $t => $n) {
+        if (($written[$t] ?? 0) !== $n) {
+            $diff[] = $t . ' (' . ($written[$t] ?? 0) . '/' . $n . ')';
+        }
+    }
+    $verified = !$diff;
+    $manifest = [
+        'cree_le'      => current_time('mysql'),
+        'base'         => DB_NAME,
+        'wordpress'    => get_bloginfo('version'),
+        'tables'       => count($tables),
+        'lignes'       => array_sum($expected),
+        'par_table'    => $expected,
+        'sha256'       => hash_file('sha256', $file),
+        'taille'       => (int) filesize($file),
+        'verifie'      => $verified,
+        'ecarts'       => $diff,
+        'restauration' => 'Manuelle uniquement : mysql -u <user> -p ' . DB_NAME . ' < ' . basename($file) . ' (voir docs/exploitation/sauvegarde-restauration.md). Ne contient ni les fichiers uploads ni wp-config.php.',
+    ];
+    file_put_contents($dir . '/MANIFEST.json', wp_json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    if (function_exists('idc_automation_log')) {
+        idc_automation_log('sauvegarde', basename($dir), $verified ? 'ok' : 'erreur',
+            count($tables) . ' tables, ' . array_sum($expected) . ' lignes, ' . size_format((int) filesize($file)) . ($verified ? ' — vérifiée' : ' — ÉCARTS : ' . implode(', ', $diff)));
+    }
+    if (!$verified) {
+        return ida_error('Sauvegarde écrite mais incomplète (' . implode(', ', $diff) . ') : ne pas l\'utiliser, relancer.', 500);
+    }
+
+    return ['ok' => true, 'file' => basename($dir) . '/' . basename($file), 'size' => size_format((int) filesize($file)), 'verified' => true, 'tables' => count($tables), 'rows' => array_sum($expected)];
 }

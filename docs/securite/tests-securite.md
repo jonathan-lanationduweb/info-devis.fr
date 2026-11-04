@@ -1,8 +1,31 @@
 # Procédure de tests de sécurité et de fiabilité — InfoDevis
 
-Deux suites **reproductibles**, exécutées uniquement en local, avec des comptes et données de test qu'elles créent puis suppriment elles-mêmes :
+Trois suites **reproductibles**, exécutées uniquement en local, avec des comptes et données de test qu'elles créent puis suppriment elles-mêmes :
 - `tests/security/security-suite.php` — sécurité (LOT3, 04/11/2026), 97 contrôles ;
-- `tests/integration/services-suite.php` — services externes Stripe / SIRET / e-mails (LOT4, 04/11/2026), 52 contrôles.
+- `tests/integration/services-suite.php` — services externes Stripe / SIRET / e-mails (LOT4, 04/11/2026), 52 contrôles ;
+- `tests/integration/data-suite.php` — fiabilité des données et des écritures (LOT5, 04/11/2026), 58 contrôles dont 7 scénarios de **concurrence réelle** (processus PHP parallèles via `tests/integration/workers/worker.php`).
+
+```bash
+C:\wamp64\bin\php\php8.3.28\php.exe tests\integration\data-suite.php
+```
+
+## Suite des données : ce qu'elle vérifie (58 contrôles au 04/11/2026)
+
+| Domaine | Contrôles |
+|---|---|
+| **Base** | 29/29 tables InnoDB |
+| **Comptes** | inscription artisan réelle (handler `idc_handle_register`) → compte + fiche ; SIRET vérifié dès l'inscription (API simulée : active → fiche vérifiée et publiée ; fermée → modération ; en panne → revérification, rien validé) ; e-mail déjà utilisé refusé ; back-office : lier un compte déjà lié à une autre fiche → 409 |
+| **Demandes** | référence unique (format + base) ; dépôt réel → rattachée au compte, statut « sent » ; artisans notifiés = fiches publiées du métier, sans doublon, Gold en premier ; **3 soumissions simultanées depuis la même IP → 1 demande** ; 0 référence en double ; duplication back-office → nouvelle référence, pending, sans historique |
+| **Réponses des artisans** | artisan notifié accepte → « accepted » ; **2 réponses simultanées du même artisan → 1 réponse** ; fiche non validée refusée ; artisan non notifié refusé ; demande annulée close |
+| **Statuts de demande** | transitions du parcours (pending → completed interdit, chaîne complète autorisée) ; invariants (terminée, signée) même pour l'admin ; statut inconnu 400 ; Kanban → 409 ; journal |
+| **Rendez-vous** | créneaux disponibles ; **3 réservations simultanées du même créneau (2 clients) → 1 RDV** ; créneau retiré ; transitions ; notification unique |
+| **Avis** | **2 dépôts simultanés → 1 avis** ; rattaché au bon client / fiche / auteur ; publication automatique sur relation réelle, note recalculée ; doublon refusé ensuite ; masquage → note à 0 |
+| **Signature** | **3 signatures simultanées → 1** (verrou + index unique) ; index unique présent ; demande « in_progress » ; notification unique |
+| **Abonnements (Stripe simulé)** | plan Silver sans client Stripe → gratuit ; résiliation côté Stripe → gratuit + canceled + fiche alignée ; fiche ≠ compte → alignée ; plan verrouillé par abonnement actif → 409 |
+| **Permissions** | gestionnaire 403 sur `/integrity` et `/integrity/repair` ; administrateur 200 ; ligne « Cohérence des données » du tableau de bord ; visiteur 401 |
+| **Suppressions** | client supprimé → notifications supprimées, liens retirés, signature conservée ; artisan supprimé → fiche dissociée et dépubliée ; journal ; aucune anomalie nouvelle |
+| **Automatisations** | **2 exécutions simultanées du cron → 1 effectuée, 1 ignorée journalisée** |
+| **Sauvegarde** | `POST /backups` → dump vérifié (lignes = base), `MANIFEST.json` (SHA-256), drapeau `verified` dans la liste ; sauvegarde de test supprimée |
 
 ## Exécution
 

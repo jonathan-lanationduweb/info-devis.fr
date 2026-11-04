@@ -178,6 +178,11 @@ function idc_handle_register(): void
                     update_post_meta($post_id, '_idc_' . $key, (string) $value);
                 }
             }
+            // LOT5 : la vérification SIRET se déclenche ici, APRÈS l'écriture des métas
+            // (le hook save_post s'exécutait à l'insertion, avant le SIRET → jamais vérifié).
+            if ($siret !== '' && function_exists('idc_siret_verify_on_save')) {
+                idc_siret_verify_on_save((int) $post_id);
+            }
             idc_send_mail('inscription_artisan_admin', get_option('admin_email'), [
                 '{entreprise}' => $entreprise, '{nom}' => trim($first . ' ' . $last),
                 '{email}' => $email, '{ville}' => $ville,
@@ -289,6 +294,10 @@ function idc_handle_register_artisan(): void
         }
         if ($term_ids) {
             wp_set_object_terms($post_id, $term_ids, 'metier');
+        }
+        // LOT5 : vérification SIRET après l'écriture des métas (voir idc_handle_register).
+        if ($siret !== '' && function_exists('idc_siret_verify_on_save')) {
+            idc_siret_verify_on_save((int) $post_id);
         }
     }
 

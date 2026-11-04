@@ -1,4 +1,4 @@
-# Risques résiduels — InfoDevis (après LOT4, 04/11/2026)
+# Risques résiduels — InfoDevis (après LOT5, 04/11/2026)
 
 Aucune application n'est « sans faille ». Ce document liste honnêtement ce qui a été testé, ce qui reste exposé par construction, et ce qui n'a pas été vérifié.
 
@@ -27,12 +27,17 @@ Accès administrateur (barrière + 2FA + limitation), énumération, XML-RPC, fi
 | R16 | **Limite de débit du fournisseur d'e-mails** : une demande déclenche jusqu'à 3-4 e-mails en rafale ; le bac à sable gratuit en refuse une partie (absorbée par le renvoi automatique) | offre Mailtrap gratuite | fournisseur de production dimensionné (Brevo : 300/jour gratuit) ; file d'attente différée si le volume l'exige |
 | R17 | **API SIRET sans garantie de service** (publique, 7 req/s, pannes passagères) | service tiers gratuit | revérification horaire + modération manuelle ; aucune validation automatique sans réponse (vérifié par la suite) |
 | R18 | **Horloge serveur** : la tolérance de 5 min du webhook Stripe suppose une horloge juste | NTP côté hébergeur | vérifier au déploiement ; les rejets sont journalisés (`stripe_webhook_rejected`) |
+| R19 | **Pas de clés étrangères** : les liens entre entités sont des métadonnées WordPress ; la cohérence repose sur le code (voies officielles, hooks de suppression) et sur le contrôle de cohérence, pas sur MySQL | modèle WordPress | `idc_integrity_check` exposé aux administrateurs ; exécuter `/integrity` après toute intervention manuelle en base |
+| R20 | **Verrous courts en MySQL (`GET_LOCK`)** : si le serveur MySQL est remplacé par un cluster (Galera, ProxySQL multi-nœuds), les verrous nommés ne sont plus globaux | hébergement mutualisé = un seul serveur | revoir si l'architecture change ; les index uniques (signatures) restent valables partout |
+| R21 | **Sauvegarde applicative = base seulement** : fichiers (`uploads`, justificatifs privés), `wp-config.php`/`.env` et extensions ne sont pas dans le dump ; restauration manuelle uniquement | choix volontaire (pas de restauration automatique destructrice) | sauvegarde de fichiers côté hébergeur + cron `mysqldump` quotidien au déploiement (`docs/exploitation/sauvegarde-restauration.md` §5) |
+| R22 | **Fiche artisan #8 liée au compte administrateur** (`jonathan`, sans rôle artisan) : signalée par le contrôle de cohérence, non modifiée (décision du propriétaire : fiche de test à relier à un compte artisan ou à dépublier) | donnée historique | décision humaine |
+| R23 | **Mesure d'audience** : les compteurs de vues (`_idc_vues`) sont désormais atomiques mais restent des écritures à chaque affichage ; derrière un cache de page ils ne compteraient plus | choix simple | si un cache de page est ajouté en production, compter côté GA4 (consentement) ou via une requête asynchrone |
 
-## Non vérifié (hors périmètre LOT4)
+## Non vérifié (hors périmètre LOT5)
 - Stripe **LIVE** (clés, prix, endpoint de production), paiement de bout en bout avec une carte de test (consigne « aucun paiement »), portail client Stripe.
 - SMTP **Brevo** et délivrabilité réelle (R15).
-- Sauvegardes et restauration en production — LOT9/LOT15.
+- Sauvegardes et restauration **en production** (dossier hors racine web, cron, fichiers) — LOT9/LOT15 ; en local, deux restaurations réelles testées au LOT5.
 - Dépendances JavaScript de build (`node_modules`, dev uniquement, non déployées) : pas d'audit `npm audit` effectué (aucune dépendance exécutée en production).
-- Tests de charge / déni de service.
+- Tests de charge / déni de service (les scénarios de concurrence du LOT5 portent sur 2-3 processus, pas sur la charge).
 - Permissions des fichiers côté hébergeur (Windows local non représentatif) : à régler au déploiement (fichiers 644, dossiers 755, `wp-config.php` 440, `.env` 400).
 - Revue des extensions tierces (Yoast, WP Mail SMTP, Two Factor) : prises telles quelles (éditeurs maintenus, mises à jour appliquées).

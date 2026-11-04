@@ -1,4 +1,4 @@
-# Architecture de sécurité d'InfoDevis (état au 04/11/2026, après LOT1–LOT4)
+# Architecture de sécurité d'InfoDevis (état au 04/11/2026, après LOT1–LOT5)
 
 Ce document décrit **ce qui protège quoi**, couche par couche, avec le fichier responsable. Il est mis à jour à chaque lot.
 
@@ -91,3 +91,15 @@ flowchart TB
 | SIRET | `siret.php` | Luhn local, cache 24 h, `api_indisponible` ≠ verdict, fiches en attente revérifiées chaque heure, jamais de validation sans réponse |
 | E-mails | `emails.php`, `infodevis-admin/includes/email-logs.php` | anti-doublon 10 min, session SMTP fermée après échec, journal + renvoi automatique espacé (backoff ×4, 3 tentatives) |
 | Vérification | `tests/integration/services-suite.php` | 52 contrôles [SIM]/[RÉEL]/[LOCAL], voir `tests-securite.md` §« Services externes » et `docs/memoire/integrations-stripe-siret-emails.md` |
+
+## 9. Intégrité des données (LOT5, 04/11/2026)
+| Mesure | Fichier | Détail |
+|---|---|---|
+| Moteur transactionnel | base `wordpress` | 29/29 tables InnoDB (transactions, verrous de ligne, récupération après crash) |
+| Verrous courts | `info-devis-core/includes/integrity.php` (`idc_lock`/`idc_unlock`, MySQL `GET_LOCK`) | RDV (par fiche), avis (client/artisan), signature (par demande), automatisations (non bloquant) |
+| Unicité | `signature.php` (index UNIQUE `demande_id`), `integrity.php` (`idc_demande_new_reference`), `rest-entities.php` (un compte ↔ une fiche) | garanties en base ou vérifiées avant écriture |
+| Transitions | `integrity.php` (`idc_demande_set_status`), `rdv.php`, `avis.php`, `siret.php` | voies officielles uniques, invariants (signée, terminée), journal |
+| Suppressions | `integrity.php` (`deleted_user`, `deleted_post`) | plus de référence orpheline : notifications, fiche, liens client, messages, signatures, documents |
+| Contrôle de cohérence | `integrity.php` (`idc_integrity_check`), `infodevis-admin/includes/rest-data.php` | `GET /integrity`, `POST /integrity/repair` (`idc_manage_settings`), résumé sur le tableau de bord ; réparations sûres seulement, journalisées (`integrite`, `integrity_repaired`) |
+| Sauvegardes vérifiées | `rest-settings.php` | comptage par table, SHA-256, `MANIFEST.json`, drapeau `verified` ; restauration manuelle documentée (`docs/exploitation/sauvegarde-restauration.md`) |
+| Vérification | `tests/integration/data-suite.php` | 58 contrôles dont 7 scénarios de concurrence réelle (processus parallèles) |

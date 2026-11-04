@@ -70,6 +70,7 @@ function idc_automation_get(string $key): int
 
 function idc_automation_log(string $task, string $objet, string $result, string $detail = '', float $duree = 0): void
 {
+    wp_cache_delete('idc_automation_log', 'options'); // LOT5 : écritures concurrentes (cron + requêtes)
     $log   = (array) get_option('idc_automation_log', []);
     $log[] = [
         'date'   => current_time('mysql'),
@@ -105,6 +106,13 @@ add_action('idc_automations_cron', 'idc_automations_run_all');
 /** Exécute toutes les tâches. Retourne [tâche => nb d'objets traités]. */
 function idc_automations_run_all(): array
 {
+    // LOT5 : une seule exécution à la fois (cron WordPress + « Exécuter maintenant »
+    // simultanés envoyaient des rappels en double). Verrou non bloquant : la
+    // deuxième exécution est simplement ignorée et journalisée.
+    if (function_exists('idc_lock') && !idc_lock('automations', 0)) {
+        idc_automation_log('automatisations', '—', 'ignoré', 'exécution déjà en cours');
+        return [];
+    }
     $resultats = [];
     foreach (idc_automation_tasks() as $task => $cb) {
         $t0 = microtime(true);
@@ -119,6 +127,9 @@ function idc_automations_run_all(): array
         }
     }
     update_option('idc_automation_last_run', current_time('mysql'), false);
+    if (function_exists('idc_unlock')) {
+        idc_unlock('automations');
+    }
     return $resultats;
 }
 

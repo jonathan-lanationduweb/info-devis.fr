@@ -151,13 +151,19 @@ function idc_msg_unread_count(int $user_id): int
         ));
     }
 
-    // Client : uniquement les fils de ses demandes de devis.
+    // Client : uniquement les fils de ses demandes de devis. LOT5 : même règle de
+    // rattachement que partout ailleurs (compte lié OU email de contact), et non
+    // l'auteur WordPress — une demande déposée sans être connecté a pour auteur 0.
     $demandes = get_posts([
         'post_type'   => 'demande_devis',
         'post_status' => 'any',
         'numberposts' => 300,
         'fields'      => 'ids',
-        'author'      => $user_id,
+        'meta_query'  => [
+            'relation' => 'OR',
+            ['key' => '_idc_client_user_id', 'value' => (string) $user_id],
+            ['key' => '_idc_contact_email', 'value' => $user->user_email],
+        ],
     ]);
     if (!$demandes) {
         return 0;

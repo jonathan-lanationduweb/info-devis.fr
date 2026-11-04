@@ -217,7 +217,15 @@ add_action('admin_post_idc_submit_avis', static function (): void {
     if (!$artisan_id || get_post_type($artisan_id) !== 'artisan' || !$comment || !$note) {
         $fail('champs');
     }
+    // LOT5 : verrou client/artisan entre le contrôle d'unicité et l'insertion
+    // (un double clic ne crée plus deux avis).
+    $lock = 'avis_' . $user->ID . '_' . $artisan_id;
+    if (function_exists('idc_lock') && !idc_lock($lock, 3)) {
+        $fail('doublon');
+    }
+    $release = static function () use ($lock): void { if (function_exists('idc_unlock')) { idc_unlock($lock); } };
     if (idc_client_has_review($user->ID, $artisan_id)) {
+        $release();
         $fail('doublon');
     }
 
@@ -228,12 +236,14 @@ add_action('admin_post_idc_submit_avis', static function (): void {
         'post_content' => $comment,
     ], true);
     if (is_wp_error($post_id)) {
+        $release();
         $fail('erreur');
     }
 
     update_post_meta($post_id, '_idc_artisan_post_id', (string) $artisan_id);
     update_post_meta($post_id, '_idc_client_user_id', (string) $user->ID);
     update_post_meta($post_id, '_idc_rating', (string) $note);
+    $release();
 
     // Publication automatique si tous les contrôles sont verts (décision
     // métier du 31/08/2026) ; tout cas ambigu part en modération manuelle.

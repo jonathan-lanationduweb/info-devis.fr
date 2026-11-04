@@ -108,6 +108,10 @@ add_action('rest_api_init', static function (): void {
     /* Services externes (LOT4) : état réel Stripe / SIRET / SMTP / cron / base (jamais de secret) */
     ida_route('/services/status', 'GET', 'ida_rest_services_status');
     ida_route('/services/check', 'POST', 'ida_rest_services_check', 'idc_run_automations');
+
+    /* Intégrité des données (LOT5) : contrôle de cohérence et réparations sûres (administrateurs) */
+    ida_route('/integrity', 'GET', 'ida_rest_integrity', 'idc_manage_settings');
+    ida_route('/integrity/repair', 'POST', 'ida_rest_integrity_repair', 'idc_manage_settings');
 });
 
 /* ---------------------------------------------------------------------- */

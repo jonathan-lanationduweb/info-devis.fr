@@ -50,6 +50,7 @@ require_once IDA_PATH . 'includes/admin-host.php';   // LOT2 : hôte admin dédi
 require_once IDA_PATH . 'includes/admin-login.php';  // LOT2 : page de connexion de l'équipe
 require_once IDA_PATH . 'includes/mfa.php';          // LOT2 : double authentification obligatoire
 require_once IDA_PATH . 'includes/rest-security.php'; // LOT2 : sessions + journal de sécurité
+require_once IDA_PATH . 'includes/rest-data.php';     // LOT5 : intégrité des données
 require_once IDA_PATH . 'includes/app-shell.php';
 require_once IDA_PATH . 'includes/rest-api.php';
 require_once IDA_PATH . 'includes/rest-lists.php';

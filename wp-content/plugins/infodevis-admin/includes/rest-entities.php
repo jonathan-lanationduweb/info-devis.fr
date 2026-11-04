@@ -217,6 +217,14 @@ function ida_apply_item_payload(string $type, int $post_id, array $body)
             if ($value === null) {
                 continue;
             }
+            // LOT5 : un compte ne porte qu'UNE fiche artisan (pas de doublon de lien).
+            if ($type === 'artisan' && $key === 'user_id' && $value !== '') {
+                $other = get_posts(['post_type' => 'artisan', 'post_status' => ['publish', 'pending', 'draft', 'private', 'future'],
+                    'numberposts' => 1, 'fields' => 'ids', 'meta_key' => '_idc_user_id', 'meta_value' => $value, 'exclude' => [$post_id]]);
+                if ($other) {
+                    return ida_error('Ce compte est déjà lié à la fiche artisan #' . (int) $other[0] . '.', 409);
+                }
+            }
             update_post_meta($post_id, '_idc_' . $key, $value);
         }
     }
@@ -314,7 +322,8 @@ function ida_rest_item_create(WP_REST_Request $req)
 
     // Référence automatique pour les demandes créées à la main (format info-devis-core).
     if ($type === 'demande' && empty($body['metas']['reference'])) {
-        $body['metas']['reference'] = 'DV' . date_i18n('ymd') . '-' . strtoupper(wp_generate_password(4, false, false));
+        $body['metas']['reference'] = function_exists('idc_demande_new_reference') ? idc_demande_new_reference()
+            : 'DV' . date_i18n('ymd') . '-' . strtoupper(wp_generate_password(4, false, false));
         $body['metas']['status'] = $body['metas']['status'] ?? 'pending';
     }
 
@@ -353,6 +362,18 @@ function ida_rest_item_action(WP_REST_Request $req)
             return ['ok' => true];
 
         case 'publish':
+            // LOT5 : publier une fiche artisan = la valider (invariant « publiée ⇔ validée »).
+            // La voie officielle pose le badge, publie et déclenche l'email artisan_valide.
+            if ($post->post_type === 'artisan' && function_exists('idc_artisan_set_verification')) {
+                $r = idc_artisan_set_verification($post->ID, 'validated', ['source' => 'admin']);
+                if (is_wp_error($r)) {
+                    return $r;
+                }
+                if (get_post_status($post->ID) !== 'publish') {
+                    wp_update_post(['ID' => $post->ID, 'post_status' => 'publish']); // déjà « validated » mais dépubliée
+                }
+                return ['ok' => true];
+            }
             wp_update_post(['ID' => $post->ID, 'post_status' => 'publish']);
             return ['ok' => true];
 
@@ -374,15 +395,26 @@ function ida_rest_item_action(WP_REST_Request $req)
             }
             // LOT3 : ne jamais dupliquer les liens de compte, l'état de vérification,
             // les données Stripe ni les verrous d'édition (une copie n'est pas le compte).
+            // LOT5 : ni l'historique métier (référence unique, artisans notifiés, réponses
+            // des artisans, signature, relances, rappels, alertes, score, SIRET en attente).
             $skip = ['_idc_user_id', '_idc_client_user_id', '_idc_siret_verified', '_idc_verification_status',
-                     '_idc_rating_avg', '_idc_rating_count', '_idc_rating_distribution', '_edit_lock', '_edit_last'];
+                     '_idc_rating_avg', '_idc_rating_count', '_idc_rating_distribution', '_edit_lock', '_edit_last',
+                     '_idc_reference', '_idc_artisans_notifies', '_idc_signed_at', '_idc_signature_hash', '_idc_relances',
+                     '_idc_relance_at', '_idc_alerte_bloquee', '_idc_rappel_envoye', '_idc_avis_demande', '_idc_artisan_notified',
+                     '_idc_profil_score', '_idc_profil_rappel_at', '_idc_siret_checked', '_idc_siret_pending_check',
+                     '_idc_siret_last_error', '_idc_verified_at', '_idc_user_deleted_at', '_idc_no_match', '_idc_vues'];
             foreach (get_post_meta($post->ID) as $key => $values) {
-                if (in_array($key, $skip, true) || str_starts_with($key, '_idc_stripe')) {
+                if (in_array($key, $skip, true) || str_starts_with($key, '_idc_stripe') || str_starts_with($key, '_idc_lead_status_')) {
                     continue;
                 }
                 foreach ($values as $v) {
                     add_post_meta($new_id, $key, maybe_unserialize($v));
                 }
+            }
+            if ($post->post_type === 'demande_devis') {
+                update_post_meta($new_id, '_idc_reference', function_exists('idc_demande_new_reference') ? idc_demande_new_reference()
+                    : 'DV' . date_i18n('ymd') . '-' . strtoupper(wp_generate_password(4, false, false)));
+                update_post_meta($new_id, '_idc_status', 'pending');
             }
             foreach (get_object_taxonomies($post->post_type) as $tax) {
                 $terms = wp_get_object_terms($post->ID, $tax, ['fields' => 'ids']);
@@ -395,9 +427,13 @@ function ida_rest_item_action(WP_REST_Request $req)
             }
             return ['ok' => true, 'id' => $new_id];
 
-        case 'demande_status': // Kanban
+        case 'demande_status': // Kanban — LOT5 : voie officielle unique (invariants + journal)
             if (!isset($enums['demande_status'][$value])) {
                 return ida_error('Statut invalide');
+            }
+            if (function_exists('idc_demande_set_status')) {
+                $r = idc_demande_set_status($post->ID, $value, ['source' => 'admin']);
+                return is_wp_error($r) ? $r : ['ok' => true, 'status' => $value];
             }
             update_post_meta($post->ID, '_idc_status', $value);
             return ['ok' => true, 'status' => $value];

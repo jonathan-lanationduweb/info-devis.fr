@@ -223,6 +223,27 @@ final class InfoDevisFront
         return $html;
     }
 
+    /**
+     * LOT5 : réserve atomiquement le « créneau » d'une IP (une demande / 2 min).
+     * Lecture puis écriture du transient sous verrou MySQL : deux soumissions
+     * strictement simultanées ne passent plus toutes les deux.
+     */
+    private static function claim_ip_slot(string $key): bool
+    {
+        $lock = 'devis_' . $key;
+        if (function_exists('idc_lock') && !idc_lock($lock, 3)) {
+            return false;
+        }
+        $free = !get_transient($key);
+        if ($free) {
+            set_transient($key, 1, 2 * MINUTE_IN_SECONDS);
+        }
+        if (function_exists('idc_unlock')) {
+            idc_unlock($lock);
+        }
+        return $free;
+    }
+
     public static function handle_devis_submission(): void
     {
         $back = wp_get_referer() ?: home_url('/devis/');
@@ -268,7 +289,13 @@ final class InfoDevisFront
             $fail('champs');
         }
 
-        $reference = 'DV' . date_i18n('ymd') . '-' . strtoupper(wp_generate_password(4, false, false));
+        // LOT5 : référence garantie unique ; la limite par IP est posée AVANT l'insertion
+        // (deux soumissions simultanées ne créent plus deux demandes).
+        $reference = function_exists('idc_demande_new_reference') ? idc_demande_new_reference()
+            : 'DV' . date_i18n('ymd') . '-' . strtoupper(wp_generate_password(4, false, false));
+        if ($ip && !self::claim_ip_slot($key)) {
+            $fail('trop');
+        }
 
         $post_id = wp_insert_post([
             'post_type'    => 'demande_devis',
@@ -277,6 +304,7 @@ final class InfoDevisFront
             'post_content' => $description,
         ], true);
         if (is_wp_error($post_id)) {
+            delete_transient($key);
             $fail('erreur');
         }
 
@@ -387,7 +415,12 @@ final class InfoDevisFront
         $nom        = trim($first_name . ' ' . $last_name);
         $cat_names  = array_map(static fn($t) => $t->name, $terms);
         $cats_label = implode(' · ', $cat_names);
-        $reference  = 'DV' . date_i18n('ymd') . '-' . strtoupper(wp_generate_password(4, false, false));
+        // LOT5 : référence garantie unique ; limite par IP posée AVANT l'insertion (anti double soumission).
+        $reference  = function_exists('idc_demande_new_reference') ? idc_demande_new_reference()
+            : 'DV' . date_i18n('ymd') . '-' . strtoupper(wp_generate_password(4, false, false));
+        if ($ip && !self::claim_ip_slot($key)) {
+            $fail(['Vous venez déjà d’envoyer une demande. Merci de patienter quelques minutes.']);
+        }
 
         $post_id = wp_insert_post([
             'post_type'    => 'demande_devis',
@@ -396,6 +429,7 @@ final class InfoDevisFront
             'post_content' => $description,
         ], true);
         if (is_wp_error($post_id)) {
+            delete_transient($key);
             $fail(['Une erreur technique est survenue, merci de réessayer.']);
         }
 
@@ -468,7 +502,11 @@ final class InfoDevisFront
 
         if ($notifies) {
             update_post_meta($post_id, '_idc_artisans_notifies', $notifies);
-            update_post_meta($post_id, '_idc_status', 'sent');
+            if (function_exists('idc_demande_set_status')) {
+                idc_demande_set_status($post_id, 'sent', ['source' => 'front']); // LOT5 : voie officielle unique
+            } else {
+                update_post_meta($post_id, '_idc_status', 'sent');
+            }
         } else {
             // Aucun artisan disponible : la demande ne doit JAMAIS rester
             // bloquée en silence — alerte immédiate de l'administrateur.

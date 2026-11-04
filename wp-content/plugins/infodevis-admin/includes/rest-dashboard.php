@@ -129,6 +129,14 @@ function ida_rest_dashboard(): array
     }
     $health[] = ['key' => 'pages', 'label' => 'Pages obligatoires', 'ok' => empty($missing), 'state' => empty($missing) ? 'ok' : 'erreur', 'detail' => $missing ? 'manquantes : ' . implode(', ', $missing) : 'toutes présentes', 'help' => 'Recréer la page manquante avec le bon slug.'];
     $health[] = ['key' => 'permalinks', 'label' => 'Permaliens', 'ok' => (bool) get_option('permalink_structure'), 'state' => get_option('permalink_structure') ? 'ok' : 'erreur', 'detail' => (string) (get_option('permalink_structure') ?: 'par défaut'), 'help' => 'Réglages → Permaliens → Enregistrer.'];
+    // LOT5 : cohérence des données métier (résumé en cache 10 min ; détail et réparation : API /integrity, administrateurs).
+    if (function_exists('idc_integrity_summary')) {
+        $s = idc_integrity_summary();
+        $n = (int) ($s['anomalies'] ?? 0);
+        $health[] = ['key' => 'data', 'label' => 'Cohérence des données', 'ok' => $n === 0, 'state' => $n === 0 ? 'ok' : 'attention',
+            'detail' => ($n === 0 ? 'aucune anomalie' : $n . ' anomalie(s) : ' . implode(', ', (array) ($s['codes'] ?? []))) . ' · contrôle du ' . (string) ($s['date'] ?? ''),
+            'help' => 'Contrôle automatique des liens entre comptes, fiches, demandes, RDV, avis et abonnements. Les réparations sûres sont proposées aux administrateurs (API /integrity/repair) ; le reste se traite à la main.'];
+    }
 
     return [
         'greeting' => [

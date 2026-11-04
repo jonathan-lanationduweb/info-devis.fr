@@ -625,6 +625,25 @@ function idc_stripe_sync_all(): array
             idc_stripe_log_event('sync', $uid, str_starts_with($resultat, 'erreur') ? 'erreur' : 'ok', 'sync', $resultat);
         }
     }
+
+    // 3. LOT5 : un plan payant sans aucun client Stripe n'a pas de source de vérité →
+    //    retour au plan gratuit (compte + fiche). Un client Stripe connu est traité en 1.
+    $paid = ['silver', 'gold', 'pro', 'illimite', 'starter'];
+    foreach (get_posts(['post_type' => 'artisan', 'post_status' => ['publish', 'pending', 'draft', 'private'], 'numberposts' => -1, 'fields' => 'ids']) as $fid) {
+        $uid = (int) get_post_meta($fid, '_idc_user_id', true);
+        if (!$uid || !get_userdata($uid) || isset($resultats[$uid])) {
+            continue;
+        }
+        $fplan = (string) get_post_meta($fid, '_idc_plan', true);
+        $uplan = (string) get_user_meta($uid, '_idc_plan', true);
+        if ((in_array($fplan, $paid, true) || in_array($uplan, $paid, true)) && (string) get_user_meta($uid, '_idc_stripe_customer_id', true) === '') {
+            idc_stripe_set_plan($uid, 'gratuit', []);
+            $resultats[$uid] = 'plan payant sans client Stripe → gratuit';
+            idc_stripe_log_event('sync', $uid, 'ok', 'sync', $resultats[$uid]);
+        } elseif ($fplan !== $uplan && $uplan !== '') {
+            update_post_meta($fid, '_idc_plan', $uplan); // la fiche reflète le compte (écrit par Stripe)
+        }
+    }
     update_option('idc_stripe_last_sync', current_time('mysql'), false);
     return $resultats;
 }

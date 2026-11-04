@@ -1,6 +1,6 @@
 # Index de la documentation — InfoDevis
 
-Mis à jour le 04/11/2026 (LOT4). Chemins relatifs à `C:\wamp64\www\info-devis.local\`. Les documents sont classés par usage ; la date est celle du fichier. Les documents antérieurs au 03/11/2026 peuvent contenir des affirmations périmées : les écarts connus sont listés dans `docs/audit/architecture-actuelle.md` §9.
+Mis à jour le 04/11/2026 (LOT5). Chemins relatifs à `C:\wamp64\www\info-devis.local\`. Les documents sont classés par usage ; la date est celle du fichier. Les documents antérieurs au 03/11/2026 peuvent contenir des affirmations périmées : les écarts connus sont listés dans `docs/audit/architecture-actuelle.md` §9.
 
 ## 1. Programme d'audit 2026 (lots numérotés)
 
@@ -23,6 +23,10 @@ Mis à jour le 04/11/2026 (LOT4). Chemins relatifs à `C:\wamp64\www\info-devis.
 | `docs/exploitation/depannage-services.md` | LOT4 | Dépannage Stripe / SIRET / e-mails / cron : symptômes, causes, actions, où sont les journaux |
 | `docs/securite/lot4-fiabilisation-services.md` | LOT4 | Rapport de clôture : ce qui fonctionne, ce qui a été corrigé, testé en réel vs simulé, reste à configurer, fichiers, risques |
 | `tests/integration/services-suite.php` | LOT4 | Suite de tests des services externes (52 contrôles [SIM]/[RÉEL]/[LOCAL], CLI, local uniquement, `--no-network`) |
+| `docs/memoire/base-de-donnees.md` | LOT5 | Base de données : architecture, dictionnaire des données, relations (Mermaid), règles métier et transitions, contrôle de cohérence |
+| `docs/exploitation/sauvegarde-restauration.md` | LOT5 | Sauvegardes (applicative vérifiée, points de lot), restaurations testées, procédure manuelle de récupération, rétention |
+| `docs/securite/lot5-fiabilisation-donnees.md` | LOT5 | Rapport de clôture : anomalies réelles, corrections, données préservées, tests, performances, fichiers, risques |
+| `tests/integration/data-suite.php` (+ `workers/worker.php`) | LOT5 | Suite de fiabilité des données (58 contrôles, 7 scénarios de concurrence réelle en processus parallèles, données fictives nettoyées) |
 | `docs/memoire/INDEX-CAPTURES.md` | LOT2→LOT13 | Index des captures avant/après par lot |
 | `docs/memoire/JOURNAL-DE-DEVELOPPEMENT.md` | tous | Chronologie prouvée + journal par lot |
 | `docs/memoire/INDEX-DOCUMENTATION.md` | tous | Ce document |

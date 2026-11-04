@@ -46,12 +46,23 @@ add_action('admin_post_idc_lead_respond', static function (): void {
         wp_send_json(['success' => false, 'error' => 'Demande invalide.']);
     }
 
-    // La demande doit correspondre à l'artisan (matching) ou avoir déjà un statut de sa part.
-    $key     = '_idc_lead_status_' . $fiche->ID;
-    $matched = in_array($fiche->ID, idc_match_artisans($demande_id), true)
-        || get_post_meta($demande_id, $key, true) !== '';
+    // La demande doit avoir été adressée à cet artisan : liste des artisans notifiés
+    // (règle d'équité du plafond de matching) ou, pour une demande non dispatchée,
+    // correspondance par matching ; ou un statut déjà donné par lui.
+    // LOT5 : une fiche non publiée (non validée) ne répond jamais à une opportunité.
+    if ($fiche->post_status !== 'publish') {
+        wp_send_json(['success' => false, 'error' => 'Votre fiche doit être validée pour répondre aux demandes.']);
+    }
+    $key      = '_idc_lead_status_' . $fiche->ID;
+    $notifies = array_map('intval', (array) get_post_meta($demande_id, '_idc_artisans_notifies', true));
+    $matched  = get_post_meta($demande_id, $key, true) !== ''
+        || ($notifies ? in_array($fiche->ID, $notifies, true) : in_array($fiche->ID, idc_match_artisans($demande_id), true));
     if (!$matched) {
         wp_send_json(['success' => false, 'error' => 'Cette demande ne vous est pas adressée.']);
+    }
+    // Une demande close (annulée, refusée, terminée) ne reçoit plus de réponse.
+    if (in_array((string) get_post_meta($demande_id, '_idc_status', true), ['cancelled', 'refused', 'completed'], true)) {
+        wp_send_json(['success' => false, 'error' => 'Cette demande est close.']);
     }
 
     update_post_meta($demande_id, $key, $status);
@@ -59,7 +70,11 @@ add_action('admin_post_idc_lead_respond', static function (): void {
     if ($status === 'accepted') {
         // Première acceptation : la demande passe « acceptée » et le client est prévenu.
         if (in_array(get_post_meta($demande_id, '_idc_status', true), ['pending', 'sent'], true)) {
-            update_post_meta($demande_id, '_idc_status', 'accepted');
+            if (function_exists('idc_demande_set_status')) {
+                idc_demande_set_status($demande_id, 'accepted', ['source' => 'front']); // LOT5 : voie officielle unique
+            } else {
+                update_post_meta($demande_id, '_idc_status', 'accepted');
+            }
         }
         $client_email = (string) get_post_meta($demande_id, '_idc_contact_email', true);
         if ($client_email) {
