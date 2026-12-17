@@ -142,7 +142,8 @@ let drawing = false, lastX = 0, lastY = 0, hasSig = false;
 
 function resizeCanvas() { const r = canvas.getBoundingClientRect(); canvas.width = r.width; canvas.height = r.height; }
 resizeCanvas();
-window.addEventListener('resize', resizeCanvas);
+// Changer de largeur vide le cadre : la signature est à refaire, sinon une image vide serait envoyée.
+window.addEventListener('resize', () => { if (Math.trunc(canvas.getBoundingClientRect().width) !== canvas.width) { resizeCanvas(); clearSig(); } });
 
 function getPos(e) { const r = canvas.getBoundingClientRect(); const s = e.touches ? e.touches[0] : e; return [s.clientX - r.left, s.clientY - r.top]; }
 function stroke(x, y) { ctx.beginPath(); ctx.moveTo(lastX, lastY); ctx.lineTo(x, y); ctx.strokeStyle = '#0f2460'; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.stroke(); [lastX, lastY] = [x, y]; hasSig = true; document.getElementById('sig-placeholder').style.display = 'none'; }
